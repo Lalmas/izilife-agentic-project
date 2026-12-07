@@ -211,18 +211,25 @@ def blocking_doubts(doubts: list[Any], blockers: list[str]) -> list[Any]:
 def apply_time_fallbacks(
     event: dict[str, Any], proposal: dict[str, Any], blockers: list[str]
 ) -> dict[str, Any]:
-    """Complete genuinely unpublished hours after source/Playwright analysis.
-
-    Explicit source values always win.  These operational defaults are the
-    final validator fallback requested for the production backlog, so a dated
-    event is not kept indefinitely in EventTmp only because the publisher did
-    not expose an hour.
-    """
+    """Estime une fin à partir d'un début connu, après lecture de la source."""
     result = dict(proposal)
+    if "horaires_source_a_reverifier" in blockers:
+        for field in ("start_date", "start_hour", "end_date", "end_hour"):
+            result.pop(field, None)
+        return result
+
     evidence = dict(result.get("evidence") or {})
     fallback_fields: set[str] = set()
     start_date = str(result.get("start_date") or event.get("start_date") or "")[:10]
-    end_date = str(result.get("end_date") or event.get("end_date") or start_date)[:10]
+    end_date = str(result.get("end_date") or event.get("end_date") or "")[:10]
+    start_hour = str(result.get("start_hour") or event.get("start_hour") or "").strip()
+    valid_hour = r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
+    if not re.fullmatch(valid_hour, start_hour):
+        return result
+    start_hour = start_hour[:5]
+    if "heure_debut" in blockers and not evidence.get("start_hour"):
+        return result
+
     category = str(
         result.get("event_category_ref")
         or event.get("event_category_string_id")
@@ -232,31 +239,27 @@ def apply_time_fallbacks(
     title = str(result.get("title") or event.get("title") or "").lower()
     haystack = f"{category} {title}"
 
-    if "heure_debut" in blockers and not result.get("start_hour"):
-        daytime = (
-            start_date and end_date and start_date != end_date
-        ) or any(word in haystack for word in (
-            "salon", "congres", "congrès", "forum", "marche", "marché",
-            "festival", "convention", "exposition", "expo", "tournoi",
-        ))
-        evening = any(word in haystack for word in (
-            "concert", "spectacle", "theatre", "théâtre", "comedie",
-            "comédie", "one-man", "one man", "danse", "bal", "soiree",
-            "soirée", "dj", "stand-up", "stand up",
-        ))
-        result["start_hour"] = "10:00" if daytime else ("20:00" if evening else "19:00")
-        evidence["start_hour"] = "Horaire opérationnel de dernier recours du validateur; aucune heure publiée."
-        fallback_fields.add("start_hour")
-
     if "heure_fin" in blockers and not result.get("end_hour"):
-        start_hour = str(result.get("start_hour") or event.get("start_hour") or "")
-        result["end_hour"] = estimated_end_hour(start_hour, haystack)
-        if result["end_hour"] and start_hour and result["end_hour"] < start_hour and start_date:
-            result["end_date"] = (
-                datetime.strptime(start_date, "%Y-%m-%d") + timedelta(days=1)
-            ).strftime("%Y-%m-%d")
-        evidence["end_hour"] = "Fin contextuelle estimée; aucune durée ni heure de fin publiée."
-        fallback_fields.add("end_hour")
+        end_hour = estimated_end_hour(start_hour, haystack)
+        if end_date and (end_date > start_date or (end_date == start_date and end_hour <= start_hour)):
+            end_hour = "23:59"
+        if end_hour != start_hour:
+            result["end_hour"] = end_hour
+            evidence["end_hour"] = "Fin contextuelle estimée à partir du début publié."
+            fallback_fields.add("end_hour")
+
+    end_hour = str(result.get("end_hour") or event.get("end_hour") or "").strip()
+    if not end_date and start_date and re.fullmatch(valid_hour, end_hour) and (
+        "date_fin" in blockers or "end_hour" in fallback_fields
+    ):
+        try:
+            last_day = datetime.strptime(start_date, "%Y-%m-%d") + timedelta(days=end_hour[:5] < start_hour)
+        except ValueError:
+            pass
+        else:
+            result["end_date"] = last_day.date().isoformat()
+            evidence["end_date"] = "Date déduite des heures de début et de fin."
+            fallback_fields.add("end_date")
 
     if fallback_fields:
         result["evidence"] = evidence
@@ -333,8 +336,11 @@ class EventValidatorClient:
             )
 
     def resolve_location(self, tmp_id: int, location_type: str = "",
-                         location_string_id: str = "", dry_run: bool = False) -> dict[str, Any]:
+                         location_string_id: str = "", dry_run: bool = False,
+                         check_sport_match: bool = False) -> dict[str, Any]:
         payload: dict[str, Any] = {"tmp_id": tmp_id, "dry_run": dry_run}
+        if check_sport_match:
+            payload["check_sport_match"] = True
         if location_type and location_string_id:
             payload.update({"location_type": location_type,
                             "location_string_id": location_string_id})
@@ -777,7 +783,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         # même titre ne sont pas nécessairement matérialisées par le même appel ;
         # les sauter ici laissait silencieusement des séances dans la file.
         try:
-            resolution_response = client.resolve_location(int(event["id"]), dry_run=args.mode == "review")
+            resolution_response = client.resolve_location(
+                int(event["id"]), dry_run=args.mode == "review", check_sport_match=True
+            )
+            if sport_match := resolution_response.get("sport_match"):
+                entry["sport_match"] = sport_match
+                entry["status"] = "listed" if args.list_only else "sport_match_review"
+                report["events"].append(entry)
+                progress_checkpoint(report, args.output, processed, total)
+                continue
             resolution = resolution_response.get("resolution") or {}
             event = {**event, **(resolution_response.get("event") or {})}
             existing_blockers = resolution_response.get("blockers") or []

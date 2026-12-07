@@ -29,6 +29,36 @@ class EventValidatorTests(unittest.TestCase):
         )
         self.assertEqual("18:00", proposal["end_hour"])
 
+    def test_schedule_fallback_does_not_invent_a_start(self):
+        self.assertEqual({}, apply_time_fallbacks(
+            {"start_date": "2027-01-03", "title": "Concert"},
+            {}, ["heure_debut", "heure_fin", "date_fin"],
+        ))
+
+    def test_legacy_schedule_flag_preserves_non_temporal_proposals_only(self):
+        self.assertEqual({"event_category_ref": "concert"}, apply_time_fallbacks(
+            {"start_date": "2027-01-03", "start_hour": "20:00"},
+            {"start_hour": "18:00", "end_hour": "22:30", "event_category_ref": "concert"},
+            ["horaires_source_a_reverifier", "heure_fin", "categorie"],
+        ))
+
+    def test_published_overnight_times_supply_the_missing_end_date(self):
+        proposal = apply_time_fallbacks(
+            {"start_date": "2027-01-03", "start_hour": "23:59:00", "end_hour": "06:00:00"},
+            {}, ["date_fin"],
+        )
+        self.assertEqual("2027-01-04", proposal["end_date"])
+        self.assertNotIn("end_hour", proposal)
+
+    def test_estimated_end_respects_the_published_end_day(self):
+        proposal = apply_time_fallbacks(
+            {"start_date": "2027-01-03", "start_hour": "20:00",
+             "end_date": "2027-01-03", "title": "Soirée blind test"},
+            {}, ["heure_fin"],
+        )
+        self.assertEqual("23:59", proposal["end_hour"])
+        self.assertNotIn("end_date", proposal)
+
     def test_clean_html_removes_scripts_and_tags(self):
         self.assertEqual(clean_html('<h1>Concert</h1><script>bad()</script><p>20 h</p>'), 'Concert 20 h')
 
@@ -80,6 +110,30 @@ class EventValidatorTests(unittest.TestCase):
 
         self.assertEqual(captured['limit'], DEFAULT_CANDIDATE_LIMIT)
         self.assertTrue(captured['include_representations'])
+
+    def test_sports_match_keeps_the_scraped_image_for_review_without_publishing(self):
+        args = argparse.Namespace(
+            env="local", mode="validate", browser_fallback=False, reuse_report=None,
+            city_id=None, limit=10, tmp_id=None, from_date=None,
+            include_representations=True, source_domain=[], list_only=False, output=None,
+        )
+        client = Mock()
+        client.candidates.return_value = [{"id": 5028, "title": "Football : LOSC – Paris FC"}]
+        sport_match = {
+            "status": "matched", "match": {"string_id": "losc-paris-fc"},
+            "image_candidate_url": "https://example.com/image.jpg",
+        }
+        client.resolve_location.return_value = {"sport_match": sport_match}
+        with patch.dict("os.environ", {"IZILIFE_AGENT_TOKEN": "test"}), \
+                patch("validate_event_tmp.EventValidatorClient", return_value=client), \
+                patch("validate_event_tmp.progress_checkpoint"):
+            result = run(args)["events"]
+
+        self.assertEqual(result[0]["status"], "sport_match_review")
+        self.assertEqual(result[0]["sport_match"], sport_match)
+        client.resolve_location.assert_called_once_with(5028, dry_run=False, check_sport_match=True)
+        client.apply.assert_not_called()
+        client.analyze.assert_not_called()
 
 
 if __name__ == '__main__':
