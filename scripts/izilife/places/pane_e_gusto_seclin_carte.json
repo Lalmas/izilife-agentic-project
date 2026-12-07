@@ -1,0 +1,597 @@
+{
+  "schema_version": "izilife.site_content.v1",
+  "target": {
+    "scope_type": "SHOP",
+    "scope_ref": "pane-e-gusto-seclin"
+  },
+  "objects": [
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "L’Antico",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Mortadelle, stracciatella, pesto et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Greco Romano",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Feta, tomates cerises à l’ail, stracciatella, pesto et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Végé",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Aubergines, crème de poivron rouge, parmesan et gorgonzola crémeux.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Tartufo",
+        "price": 9.5,
+        "category_name": "Focaccias",
+        "description": "Jambon blanc aux herbes, crème de truffe, stracciatella, parmesan et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Parma",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Jambon de Parme, tomates confites, stracciatella, parmesan et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Salmone",
+        "price": 9.5,
+        "category_name": "Focaccias",
+        "description": "Saumon fumé, fromage frais, crème d’avocat, citron et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Marco Polo",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Poulet rôti, sauce César, tomates confites, parmesan et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Gattuso",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Pastrami, pecorino, pesto rosso, tomates confites et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Picante",
+        "price": 9,
+        "category_name": "Focaccias",
+        "description": "Spianata, oignon rouge, pesto rosso, stracciatella et roquette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Suppléments",
+            "selection_rule": "MULTI",
+            "min_choices": 0,
+            "max_choices": 2,
+            "values": [
+              {
+                "name": "Crème ou légumes",
+                "price_mode": "DELTA",
+                "amount": 1
+              },
+              {
+                "name": "Viande ou fromage",
+                "price_mode": "DELTA",
+                "amount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Arancini bolognaise",
+        "price": 4,
+        "category_name": "Arancini",
+        "description": "Riz, bolognaise, mozzarella et petits pois.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Arancini végé",
+        "price": 4,
+        "category_name": "Arancini",
+        "description": "Riz, mozzarella et épinards.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Arancini jambon",
+        "price": 4,
+        "category_name": "Arancini",
+        "description": "Riz, mozzarella et jambon.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Arancini saumon",
+        "price": 4.5,
+        "category_name": "Arancini",
+        "description": "Riz, mozzarella et saumon.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Classico",
+        "price": 8,
+        "category_name": "Plateaux de charcuterie",
+        "description": "Jambon de Parme, spianata, mortadelle, coppa di Parma, pancetta et olives vertes et noires. Sur commande, prix par personne, pour deux personnes minimum.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "quantity_description": "Par personne (minimum 2)"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Le Pane e Gusto",
+        "price": 11,
+        "category_name": "Plateaux de charcuterie",
+        "description": "Jambon de Parme, spianata, mortadelle, coppa di Parma, pancetta et olives vertes et noires. Avec focaccia, tomates confites, deux pestos, pecorino romano et camembert di bufala. Sur commande, prix par personne, pour deux personnes minimum.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "quantity_description": "Par personne (minimum 2)"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Focaccia Nutella ou crème de pistache",
+        "price": 4.5,
+        "category_name": "Desserts",
+        "description": "Focaccia sucrée, garniture au choix.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Garniture",
+            "selection_rule": "ONE",
+            "min_choices": 1,
+            "max_choices": 1,
+            "values": [
+              {
+                "name": "Nutella",
+                "price_mode": "DELTA",
+                "amount": 0
+              },
+              {
+                "name": "Crème de pistache",
+                "price_mode": "DELTA",
+                "amount": 0
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Panna cotta",
+        "price": 3.5,
+        "category_name": "Desserts",
+        "description": "Panna cotta, parfum au choix.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Parfum",
+            "selection_rule": "ONE",
+            "min_choices": 1,
+            "max_choices": 1,
+            "values": [
+              {
+                "name": "Fraise",
+                "price_mode": "DELTA",
+                "amount": 0
+              },
+              {
+                "name": "Caramel",
+                "price_mode": "DELTA",
+                "amount": 0
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Limonades italiennes",
+        "price": 3.5,
+        "category_name": "Boissons",
+        "description": "Limonade italienne, parfum au choix.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Parfum",
+            "selection_rule": "ONE",
+            "min_choices": 1,
+            "max_choices": 1,
+            "values": [
+              {
+                "name": "Citron",
+                "price_mode": "DELTA",
+                "amount": 0
+              },
+              {
+                "name": "Orange rouge",
+                "price_mode": "DELTA",
+                "amount": 0
+              },
+              {
+                "name": "Mandarine",
+                "price_mode": "DELTA",
+                "amount": 0
+              }
+            ]
+          }
+        ]
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Fuze Tea, Coca, Coca Zéro",
+        "price": 2,
+        "category_name": "Boissons",
+        "description": "Soda ou thé glacé en canette.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu",
+        "option_groups": [
+          {
+            "name": "Boisson",
+            "selection_rule": "ONE",
+            "min_choices": 1,
+            "max_choices": 1,
+            "values": [
+              {
+                "name": "Fuze Tea",
+                "price_mode": "DELTA",
+                "amount": 0
+              },
+              {
+                "name": "Coca",
+                "price_mode": "DELTA",
+                "amount": 0
+              },
+              {
+                "name": "Coca Zéro",
+                "price_mode": "DELTA",
+                "amount": 0
+              }
+            ]
+          }
+        ],
+        "quantity_description": "33 cl"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Eau pétillante San Pellegrino",
+        "price": 2,
+        "category_name": "Boissons",
+        "description": "Eau minérale gazeuse.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    },
+    {
+      "kind": "product",
+      "source_url": "https://www.paneegusto.fr/#menu",
+      "item": {
+        "name": "Eau plate",
+        "price": 1.5,
+        "category_name": "Boissons",
+        "description": "Eau minérale non gazeuse.",
+        "currency_code": "EUR",
+        "raw_source_url": "https://www.paneegusto.fr/#menu"
+      },
+      "review_status": "pending",
+      "media": [],
+      "warnings": []
+    }
+  ]
+}

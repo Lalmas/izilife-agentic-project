@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string] $HostName,
@@ -14,7 +14,8 @@ param(
     [string] $RemoteBoRoot = '/var/www/html/izilife-admin',
     [string] $RemotePsRoot = '/var/www/html/izilife-partner-admin',
     [string] $LocalHtdocsRoot = '',
-    [string] $PlinkPath = ''
+    [string] $PlinkPath = '',
+    [switch] $UseOpenSsh
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,7 +62,15 @@ function Quote-Sh {
     return "'" + $Value.Replace("'", $embeddedQuote) + "'"
 }
 
-$tool = Find-Plink -RequestedPath $PlinkPath
+if ($UseOpenSsh) {
+    $sshCommand = Get-Command ssh.exe -ErrorAction SilentlyContinue
+    if (-not $sshCommand) {
+        throw 'Le client OpenSSH Windows (ssh.exe) est introuvable.'
+    }
+    $tool = $sshCommand.Source
+} else {
+    $tool = Find-Plink -RequestedPath $PlinkPath
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $workspaceRoot = Split-Path -Parent $repoRoot
 
@@ -95,10 +104,14 @@ foreach ($app in $apps) {
 }
 $remoteCommand = $remoteParts -join '; '
 
-Write-Host "Audit $Environment sur $HostName. Saisissez le mot de passe SSH dans l'invite de PuTTY si elle apparaît." -ForegroundColor Cyan
-Write-Host 'Aucune valeur .env ne sera renvoyée.' -ForegroundColor DarkGray
+Write-Host "Audit $Environment sur $HostName. Saisissez le mot de passe dans l'invite SSH si elle apparaît." -ForegroundColor Cyan
+Write-Host 'Seuls les noms des clés et CI_ENVIRONMENT seront affichés.' -ForegroundColor DarkGray
 
-$remoteOutput = & $tool -ssh "$UserName@$HostName" $remoteCommand
+if ($UseOpenSsh) {
+    $remoteOutput = & $tool -T -o ConnectTimeout=12 "$UserName@$HostName" $remoteCommand
+} else {
+    $remoteOutput = & $tool -ssh "$UserName@$HostName" $remoteCommand
+}
 if ($LASTEXITCODE -ne 0) {
     throw "La connexion ou l'audit SSH a échoué (code $LASTEXITCODE)."
 }

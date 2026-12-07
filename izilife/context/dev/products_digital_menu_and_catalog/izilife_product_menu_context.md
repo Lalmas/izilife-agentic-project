@@ -577,3 +577,22 @@ Créer des mécanismes génériques :
 - `Offer` / `SpecialCampaign`.
 
 Chaque cas métier est une composition de ces briques.
+
+## 14. Catalogue partagé entre établissements
+
+### État des lieux
+
+- `Shop.network_id` rattache un commerce à un réseau. `Product.network_id` permet au BO de travailler sur des produits au périmètre réseau.
+- `ProductCategory` et `ElementMenu` n’ont pas de `network_id` dans le schéma local vérifié. La gestion des cartes et menus dans le BO et le Partner Space passe aujourd’hui par un commerce ou un lieu.
+
+### Piste pour Boulangerie Brice
+
+Boulangerie Brice maintient une carte source avec ses catégories, ses produits et ses prix communs. Chaque boulangerie peut publier cette carte et reprendre les prix du réseau. Elle peut aussi fixer un prix local, gérer sa disponibilité, ranger un produit partagé dans une autre catégorie ou ajouter des catégories et produits propres à la boutique.
+
+Le même principe s’applique à un partenaire qui gère plusieurs établissements sans réseau. Il dispose d’une source au niveau partenaire et choisit les établissements qui la reprennent.
+
+### Points à trancher avant de développer
+
+1. Partir d’une publication qui garde le lien avec la source. Une correction commune, telle qu’une photo ou une description, peut ainsi se propager aux établissements qui l’utilisent.
+2. Définir où commence la responsabilité locale. Les prix et la disponibilité propres à une boutique doivent survivre à une mise à jour de la carte source. Il faut aussi décider comment masquer localement un produit partagé et revenir au prix commun.
+3. Préciser les droits et la publication dans le BO et le Partner Space. Tester avec deux boutiques qui utilisent la même carte, dont une applique un prix différent, réorganise une catégorie et ajoute un produit local.

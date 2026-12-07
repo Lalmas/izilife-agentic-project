@@ -1,0 +1,129 @@
+{
+  "schema_version": "izi.event.package.v1",
+  "package_kind": "EDITORIAL_AGENDA",
+  "publication": {
+    "activate": true
+  },
+  "events": [
+    {
+      "client_ref": "noao-decembre-2026-15",
+      "relation": "STANDALONE",
+      "data": {
+        "title": "Blind test",
+        "event_string_id": "noao-decembre-2026-15",
+        "description": "Un blind test au Noao Bar pour tester ses connaissances musicales. Réservation Conseillée",
+        "event_category_ref": "blind-test",
+        "start_date": "2026-12-15",
+        "end_date": "2026-12-15",
+        "city_ref": "lille",
+        "location_ref": "SHOP:noao-bar",
+        "address": "30 rue de Weppes",
+        "zip_code": "59800",
+        "is_active": true,
+        "start_hour": "19:00",
+        "end_hour": "23:59"
+      },
+      "existing_ref": "5604"
+    },
+    {
+      "client_ref": "noao-decembre-2026-17",
+      "relation": "STANDALONE",
+      "data": {
+        "title": "Soirée champagne",
+        "event_string_id": "noao-decembre-2026-17",
+        "description": "Une soirée au Noao Bar autour du champagne. Réservation Conseillée",
+        "event_category_ref": "soiree-a-theme",
+        "start_date": "2026-12-17",
+        "end_date": "2026-12-17",
+        "city_ref": "lille",
+        "location_ref": "SHOP:noao-bar",
+        "address": "30 rue de Weppes",
+        "zip_code": "59800",
+        "is_active": true,
+        "start_hour": "19:00",
+        "end_hour": "23:59"
+      },
+      "existing_ref": "5605"
+    },
+    {
+      "client_ref": "noao-decembre-2026-18",
+      "relation": "STANDALONE",
+      "data": {
+        "title": "Pulls moches de Noël",
+        "event_string_id": "noao-decembre-2026-18",
+        "description": "Le Noao Bar invite à sortir son pull moche de Noël pour une soirée à thème. Réservation Conseillée",
+        "event_category_ref": "soiree-a-theme",
+        "start_date": "2026-12-18",
+        "end_date": "2026-12-18",
+        "city_ref": "lille",
+        "location_ref": "SHOP:noao-bar",
+        "address": "30 rue de Weppes",
+        "zip_code": "59800",
+        "is_active": true,
+        "start_hour": "19:00",
+        "end_hour": "23:59"
+      },
+      "existing_ref": "5606"
+    },
+    {
+      "client_ref": "noao-decembre-2026-20",
+      "relation": "STANDALONE",
+      "data": {
+        "title": "DJ set",
+        "event_string_id": "noao-decembre-2026-20",
+        "description": "Le Noao Bar accueille un DJ set le dimanche 20 décembre. Réservation Conseillée",
+        "event_category_ref": "dj-set",
+        "start_date": "2026-12-20",
+        "end_date": "2026-12-20",
+        "city_ref": "lille",
+        "location_ref": "SHOP:noao-bar",
+        "address": "30 rue de Weppes",
+        "zip_code": "59800",
+        "is_active": true,
+        "start_hour": "19:00",
+        "end_hour": "23:59"
+      },
+      "existing_ref": "5607"
+    },
+    {
+      "client_ref": "noao-decembre-2026-22",
+      "relation": "STANDALONE",
+      "data": {
+        "title": "Karaoké",
+        "event_string_id": "noao-decembre-2026-22",
+        "description": "Une soirée karaoké au Noao Bar pour chanter ses morceaux préférés. Réservation Conseillée",
+        "event_category_ref": "karaoke",
+        "start_date": "2026-12-22",
+        "end_date": "2026-12-22",
+        "city_ref": "lille",
+        "location_ref": "SHOP:noao-bar",
+        "address": "30 rue de Weppes",
+        "zip_code": "59800",
+        "is_active": true,
+        "start_hour": "19:00",
+        "end_hour": "23:59"
+      },
+      "existing_ref": "5608"
+    },
+    {
+      "client_ref": "noao-decembre-2026-26",
+      "relation": "STANDALONE",
+      "data": {
+        "title": "Super Bingo",
+        "event_string_id": "noao-decembre-2026-26",
+        "description": "Rendez-vous au Noao Bar pour une soirée Super Bingo. Réservation Conseillée",
+        "event_category_ref": "bingo",
+        "start_date": "2026-12-26",
+        "end_date": "2026-12-26",
+        "city_ref": "lille",
+        "location_ref": "SHOP:noao-bar",
+        "address": "30 rue de Weppes",
+        "zip_code": "59800",
+        "is_active": true,
+        "start_hour": "19:00",
+        "end_hour": "23:59"
+      },
+      "existing_ref": "5609"
+    }
+  ]
+}

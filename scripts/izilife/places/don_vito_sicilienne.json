@@ -1,0 +1,25 @@
+{
+  "schema_version": "izilife.site_content.v1",
+  "target": {
+    "scope_type": "SHOP",
+    "scope_ref": "don-vito"
+  },
+  "objects": [
+    {
+      "kind": "product",
+      "source_url": "https://www.izilife.co/shop/catalogue/don-vito",
+      "item": {
+        "name": "Sicilienne",
+        "description": "Tomate, chorizo, poivrons, olives, mozzarella.",
+        "price": 11,
+        "currency_code": "EUR",
+        "category_name": "Pizzas",
+        "is_active": 1,
+        "source_evidence": "Composition confirmée par le demandeur."
+      },
+      "review_status": "approved",
+      "media": [],
+      "warnings": []
+    }
+  ]
+}

@@ -522,7 +522,7 @@ def direct_result_urls(page) -> list[str]:
         ".output-list img, .output-list video, "
         ".output-component img, .output-component video, "
         ".search-result img, .search-result video"
-    ).evaluate_all("""
+    ).evaluate_all(r"""
         elements => elements.map(el => ({
             src: el.currentSrc || el.src || '',
             width: el.naturalWidth || el.videoWidth || 0,
@@ -544,6 +544,9 @@ def download_one_url(
     media_type: str,
     image_output: Path,
     reel_output: Path,
+    *,
+    post_metadata: dict | None = None,
+    images_only: bool = False,
 ) -> list[Path]:
     open_type_tool(page, media_type)
 
@@ -576,7 +579,8 @@ def download_one_url(
 
     log("  ⏳ URL envoyée, attente des résultats...")
 
-    links = result_links(page)
+    links = (page.locator('.output-list a.button__download[href], .output-component a.button__download[href], .search-result a.button__download[href]')
+             if post_metadata is not None else result_links(page))
     for _ in range(20):
         close_igram_ad_popup(page)
         try:
@@ -614,13 +618,22 @@ def download_one_url(
             resolved = urljoin(page.url, href.strip())
             if urlparse(resolved).scheme in {"http", "https"} and resolved not in hrefs:
                 hrefs.append(resolved)
-    if not hrefs:
+    if not hrefs and post_metadata is None:
         log("  ⚠️ Bouton final absent : détection directe des médias")
         close_igram_ad_popup(page)
         hrefs = direct_result_urls(page)
     hrefs = list(dict.fromkeys(hrefs))
     if not hrefs:
         raise RuntimeError("Aucun média de résultat iGram exploitable")
+    if post_metadata is not None:
+        if stable_rounds < stable_rounds_required:
+            raise RuntimeError("La liste des médias ne s'est pas stabilisée.")
+        captions = page.locator(
+            '.output-list [data-caption], .output-component [data-caption], .search-result [data-caption], '
+            '.output-list .post-caption, .output-component .post-caption, .search-result .post-caption'
+        ).evaluate_all("elements => elements.map(el => (el.getAttribute('data-caption') || el.textContent || '').trim()).filter(Boolean)")
+        if len(set(captions)) == 1:
+            post_metadata['caption'] = captions[0]
     log(f"  ✅ {len(hrefs)} média(s) trouvé(s)")
 
     identifier = source_identifier(instagram_url)
@@ -634,6 +647,7 @@ def download_one_url(
     hashes: set[str] = set()
 
     failed_downloads = []
+    video_positions = []
     for index, href in enumerate(hrefs):
         response = page.request.get(
             href,
@@ -646,6 +660,10 @@ def download_one_url(
             failed_downloads.append(index + 1)
             continue
 
+        content_type = response.headers.get("content-type") or ""
+        if images_only and content_type.strip().lower().startswith('video/'):
+            video_positions.append(index + 1)
+            continue
         body = response.body()
         if not body:
             failed_downloads.append(index + 1)
@@ -654,16 +672,28 @@ def download_one_url(
         digest = hashlib.sha256(body).hexdigest()
         if digest in hashes:
             log(f"  ℹ️ Résultat #{index + 1} ignoré : doublon")
+            if post_metadata is not None:
+                failed_downloads.append(index + 1)
             continue
         hashes.add(digest)
 
-        content_type = response.headers.get("content-type") or ""
-        suffix = suffix_from_content_type(content_type, media_type)
-        stem = f"ig_{identifier}_{index}"
+        if post_metadata is not None:
+            mime = content_type.split(';', 1)[0].strip().lower()
+            suffix = {
+                'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+                'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov',
+            }.get(mime)
+            if not suffix:
+                failed_downloads.append(index + 1)
+                continue
+        else:
+            suffix = suffix_from_content_type(content_type, media_type)
+        position = index + 1 if post_metadata is not None else index
+        stem = f"ig_{identifier}_{position}"
         local_path = unique_path(folder, stem, suffix)
         local_path.write_bytes(body)
 
-        if local_path.stat().st_size < 5_000:
+        if post_metadata is None and local_path.stat().st_size < 5_000:
             log(
                 f"  ⚠️ Fichier suspect : {local_path.name} "
                 f"({local_path.stat().st_size} octets)"
@@ -678,19 +708,21 @@ def download_one_url(
             f"({local_path.stat().st_size // 1024} Ko)"
         )
 
-    if not saved:
+    if post_metadata is not None and images_only:
+        post_metadata['video_positions'] = video_positions
+    if not saved and not (video_positions and not failed_downloads):
         raise RuntimeError("Aucun fichier valide n'a été enregistré")
 
     # Un résultat partiel ne doit pas être marqué done comme si toutes les
     # diapositives avaient été récupérées. Pour un carrousel, une seule image
     # n'est jamais considérée comme un succès complet.
-    if media_type == "carousel":
+    if media_type == "carousel" or post_metadata is not None:
         if failed_downloads:
             raise RuntimeError(
                 "Carrousel incomplet : téléchargement échoué pour la/les "
                 f"diapositive(s) {failed_downloads} (sur {len(hrefs)} détectée(s))"
             )
-        if len(saved) < 2:
+        if post_metadata is None and len(saved) < 2:
             raise RuntimeError(
                 f"Carrousel incomplet : seulement {len(saved)} diapositive(s) "
                 "valide(s) enregistrée(s)"

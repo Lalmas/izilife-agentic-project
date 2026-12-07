@@ -29,14 +29,15 @@ import sys
 
 import re
 import json
-import hashlib
 import time
 import random
 import argparse
 import requests
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlparse
+from tempfile import NamedTemporaryFile, mkdtemp
+from urllib.parse import parse_qs, urljoin, urlparse
 # Credentials must be provided by the shell/process environment. Do not load
 # local .env files here: manual curation is also used in staging/prod runs.
 
@@ -131,6 +132,8 @@ def get_cookies_path(platform: str) -> Path:
 CORE_ROOT = Path(__file__).resolve().parents[2]
 if str(CORE_ROOT) not in sys.path:
     sys.path.append(str(CORE_ROOT))
+from izilife.instagram_public import MAX_IMAGE_BYTES, POST_URL, collect_public_images, image_file_suffix
+
 try:
     from core.paths import (
         IZILIFE_ENVS, normalize_zone, workspace_root, local_agent_workspace_root,
@@ -195,31 +198,6 @@ WAIT_SELECTORS = {
 }
 
 FB_LOGIN_URL = "https://www.facebook.com/login"
-
-IGRAM_SITES = [
-    {
-        "name": "igram.world",
-        "url": "https://igram.world/fr1/",
-        "input_sel": "input[type='text']",
-        "result_timeout": 90000,
-    },
-    {
-        "name": "snapinsta.app",
-        "url": "https://snapinsta.app/fr",
-        "input_sel": "input[type='text']",
-        "btn_sel": "button[type='submit']",
-        "wait_sel": "a[href*='.jpg'], a[download]",
-        "result_timeout": 30000,
-    },
-    {
-        "name": "instafinsta.com",
-        "url": "https://instafinsta.com",
-        "input_sel": "input[name='url'], input[type='text']",
-        "btn_sel": "button[type='submit']",
-        "wait_sel": "a[download], a[href*='.jpg']",
-        "result_timeout": 30000,
-    },
-]
 
 SHEET_HANDLERS = {
     "Facebook":   "html",
@@ -360,7 +338,7 @@ def manual_event_payload(row: dict | None, source_url: str,
         row["end_hour_is_estimated"] = True
     if row.get("start_date") and row.get("end_hour") and not row.get("end_date"):
         row["end_date"] = inferred_end_date(row["start_date"], row.get("start_hour"), row["end_hour"])
-    if image_path is not None:
+    if image_path is not None and not row.get("_local_ocr_attempted"):
         core_complete = all(str(row.get(key) or "").strip() for key in
                             ("title", "description", "start_date",
                              "event_category_ref", "target_string_id"))
@@ -413,15 +391,56 @@ def send_html(html: str, filename: str, base_url: str, city_id: int,
         return False
 
 
+def flyer_ingest_result(response) -> dict:
+    """Un HTTP 200 ne prouve pas qu’un événement a été enregistré."""
+    if response.status_code != 200:
+        return {"ok": False, "error": f"HTTP {response.status_code} : {response.text[:220]}"}
+    try:
+        payload = response.json()
+    except ValueError:
+        return {"ok": False, "error": "Le BO n’a pas confirmé le résultat (réponse non JSON)."}
+    if not isinstance(payload, dict):
+        return {"ok": False, "error": "Réponse BO inattendue."}
+    inserted = payload.get("inserted") or 0
+    skipped = payload.get("skipped") or 0
+    diagnostics = [item for item in (payload.get("diagnostics") or []) if isinstance(item, dict)]
+    errors = payload.get("errors") or []
+    tmp_ids = list(dict.fromkeys(item["tmp_id"] for item in diagnostics if item.get("tmp_id")))
+    rejected = any(
+        reason in {"date_passed", "no_date"} or reason.startswith("duplicate_")
+        for item in diagnostics if (reason := str(item.get("reason") or ""))
+    )
+    # Un doublon de fichier sans ID peut correspondre à un traitement ancien,
+    # dont l'EventTmp a depuis été rejeté. Il reste à rapprocher dans le BO.
+    ok = (
+        payload.get("success") is True and not errors and not skipped and not rejected
+        and isinstance(inserted, int) and 0 < inserted == len(tmp_ids)
+    )
+    reason = (
+        errors or payload.get("error")
+        or ("Fichier déjà traité ou fiche rejetée : vérifier le BO." if skipped or rejected
+            else "Le BO n’a pas confirmé toutes les fiches par leur identifiant.")
+    )
+    return {
+        "ok": ok, "inserted": inserted, "skipped": skipped,
+        "event_tmp_ids": tmp_ids,
+        "local_event_ids": [item["local_event_id"] for item in diagnostics if item.get("local_event_id")],
+        **({"error": reason} if not ok else {}),
+    }
+
+
 def send_image(image_path: Path, base_url: str, city_id: int, verify_ssl: bool,
                row: dict | None = None, source_url: str = "",
-               allow_image_only_tmp: bool = False) -> bool:
+               allow_image_only_tmp: bool = False, one_event_per_flyer: bool = False) -> bool:
     if event_is_past(row or {}):
         log("  ℹ️ Date explicite passée : image ignorée avant envoi")
+        if row and row.get("_instagram_results") is not None:
+            row["_instagram_results"].append({"file": str(image_path), "ok": False, "error": "Date explicite passée."})
+            return False
         return True
     url  = base_url + IMAGE_PATH.format(city_id=city_id)
     mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg",
-            "png": "image/png",  "webp": "image/webp"}.get(
+            "png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(
                 image_path.suffix.lstrip(".").lower(), "image/jpeg")
     row = row or {}
     data = manual_event_payload(row, source_url, image_path)
@@ -438,12 +457,18 @@ def send_image(image_path: Path, base_url: str, city_id: int, verify_ssl: bool,
         # lorsque l'OCR/LLM ne parvient pas à en extraire un événement. Le BO
         # créera alors un EventTmp incomplet avec son local_image_path.
         data["allow_image_only_tmp"] = "true"
+    if one_event_per_flyer:
+        data["one_event_per_flyer"] = "true"
     try:
         with open(image_path, "rb") as f:
             r = requests.post(url,
                               files={"images[]": (image_path.name, f, mime)},
                               data=data, headers={"X-Agent-Token": AGENT_TOKEN},
                               verify=verify_ssl, timeout=60)
+        if row.get("_instagram_results") is not None:
+            result = flyer_ingest_result(r)
+            row["_instagram_results"].append({"file": str(image_path), **result})
+            return result["ok"]
         if r.status_code == 200:
             payload = r.json()
             diagnostics = payload.get("diagnostics") or []
@@ -461,6 +486,8 @@ def send_image(image_path: Path, base_url: str, city_id: int, verify_ssl: bool,
         return False
     except Exception as e:
         log(f"  ❌ Erreur envoi image : {e}")
+        if row.get("_instagram_results") is not None:
+            row["_instagram_results"].append({"file": str(image_path), "ok": False, "error": str(e)})
         return False
 
 
@@ -472,37 +499,53 @@ def send_event_flyers(image_paths: list[Path], base_url: str, city_id: int,
     data = manual_event_payload(row, source_url, image_paths[0])
     data["auto_validate"] = data.get("auto_validate") or "true"
     data["single_event_media_group"] = "true"
+    data["allow_image_only_tmp"] = "true"
     handles = []
     try:
         files = []
         for path in image_paths:
             handle = open(path, "rb")
             handles.append(handle)
-            mime = {"jpg":"image/jpeg","jpeg":"image/jpeg","png":"image/png","webp":"image/webp"}.get(path.suffix.lstrip(".").lower(),"image/jpeg")
+            mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                    "webp": "image/webp", "gif": "image/gif"}.get(path.suffix.lstrip(".").lower(), "image/jpeg")
             files.append(("images[]", (path.name, handle, mime)))
         response = requests.post(base_url + IMAGE_PATH.format(city_id=city_id), files=files,
                                  data=data, headers={"X-Agent-Token": AGENT_TOKEN},
                                  verify=verify_ssl, timeout=120)
-        if response.status_code == 200:
+        result = flyer_ingest_result(response)
+        row.setdefault("_instagram_results", []).append({"files": [str(path) for path in image_paths], **result})
+        if result["ok"]:
             log(f"  ✅ {len(image_paths)} flyer(s) rattaché(s) au même Event")
             return True
-        log(f"  ❌ HTTP {response.status_code} : {response.text[:300]}")
+        log(f"  ❌ {result['error']}")
+        return False
+    except (OSError, requests.RequestException) as exc:
+        row.setdefault("_instagram_results", []).append({"files": [str(path) for path in image_paths], "ok": False, "error": str(exc)})
+        log(f"  ❌ Envoi des flyers : {exc}")
         return False
     finally:
         for handle in handles:
             handle.close()
 
 
-def selected_event_flyers(local_files: list[Path], row: dict) -> list[Path]:
+def instagram_excluded_positions(row: dict) -> set[int]:
+    return {int(value) for value in re.findall(
+        r"\d+", str(row.get("excluded_img_indexes") or row.get("ignored_img_indexes") or "")
+    )}
+
+
+def selected_event_flyers(local_files: list[Path | None], row: dict) -> list[Path]:
     """Sélection des médias d'un carrousel ordinaire (un seul Event)."""
-    raw = str(row.get("img_index") or row.get("included_img_indexes") or "").strip()
-    indexes = [int(value) for value in re.findall(r"\d+", raw)] or [1]
-    excluded = {int(value) for value in re.findall(r"\d+", str(row.get("excluded_img_indexes") or ""))}
-    return [local_files[index-1] for index in indexes
-            if 1 <= index <= len(local_files) and index not in excluded]
+    raw = str(row.get("img_index") or row.get("image_index") or row.get("included_img_indexes") or "").strip()
+    indexes = [int(value) for value in re.findall(r"\d+", raw)]
+    excluded = instagram_excluded_positions(row)
+    images = {index: path for index, path in enumerate(local_files, 1) if path is not None and index not in excluded}
+    if not raw:
+        return list(images.values())[:1]
+    return [path for index, path in images.items() if index in indexes]
 
 
-def carousel_event_rows(local_files: list[Path], row: dict) -> list[tuple[Path, dict]]:
+def carousel_event_rows(local_files: list[Path | None], row: dict) -> list[tuple[Path, dict]]:
     """Sépare seulement les carrousels où chaque flyer décrit un Event autonome."""
     requested_index = str(row.get("img_index") or row.get("image_index") or "").strip()
     if requested_index:
@@ -514,18 +557,34 @@ def carousel_event_rows(local_files: list[Path], row: dict) -> list[tuple[Path, 
         if index < 1 or index > len(local_files):
             log(f"  ❌ img_index {index} hors carrousel (1..{len(local_files)})")
             return []
+        if local_files[index - 1] is None:
+            log(f"  ℹ️ Slide {index} : vidéo ignorée")
+            return []
+        if index in instagram_excluded_positions(row):
+            return []
         if event_is_past(row):
             log("  ℹ️ Événement daté passé : slide ignorée")
             return []
         log(f"  ✅ Carrousel manuel : slide {index}/{len(local_files)} sélectionnée")
         return [(local_files[index - 1], dict(row))]
-    if len(local_files) <= 1:
-        return [(local_files[0], row)] if local_files and not event_is_past(row) else []
-    event_specific = {"title", "description", "start_date", "start_hour", "end_date", "end_hour"}
+    shared = {
+        "target_type", "target_string_id", "organizer_is_location", "organizer_type", "organizer_string_id",
+        "source_account", "source_name", "location_name", "venue_name", "venue_url", "location_url",
+        "auto_validate", "use_llm_if_missing", "instagram_content_mode",
+    }
     candidates = []
     included = {int(value) for value in re.findall(r"\d+", str(row.get("included_img_indexes") or ""))}
-    excluded = {int(value) for value in re.findall(r"\d+", str(row.get("excluded_img_indexes") or row.get("ignored_img_indexes") or ""))}
+    excluded = instagram_excluded_positions(row)
     planning_mode = str(row.get("instagram_content_mode") or "").strip().upper() == "PLANNING_INSTAGRAM"
+    images = [
+        (index, path) for index, path in enumerate(local_files, 1)
+        if path is not None and (not included or index in included) and index not in excluded
+    ]
+    if not images:
+        return []
+    first_index, first_photo = images[0]
+    if len(included) == 1:
+        return [] if event_is_past(row) else [(first_photo, dict(row, img_index=first_index))]
     # Mode sûr par défaut : une publication Instagram contenant plusieurs
     # médias ne doit pas déclencher l'OCR ni la création de plusieurs Events
     # sans demande explicite. img_index sélectionne une slide (traité plus
@@ -534,41 +593,27 @@ def carousel_event_rows(local_files: list[Path], row: dict) -> list[tuple[Path, 
         if event_is_past(row):
             log("  ℹ️ Événement daté passé : première slide ignorée")
             return []
+        if len(local_files) == 1:
+            return [(first_photo, row)]
         first = dict(row)
-        first["img_index"] = 1
-        first["detected_img_indexes"] = "1"
-        log(f"  ℹ️ Carrousel de {len(local_files)} médias : première slide seulement (mode sûr)")
-        return [(local_files[0], first)]
+        first["img_index"] = first_index
+        first["detected_img_indexes"] = str(first_index)
+        log(f"  ℹ️ Carrousel de {len(local_files)} médias : première image seulement (mode sûr)")
+        return [(first_photo, first)]
     detected = []
-    for slide_index, path in enumerate(local_files, start=1):
-        if (included and slide_index not in included) or slide_index in excluded:
-            continue
-        base = {key: value for key, value in row.items() if key not in event_specific}
+    for slide_index, path in images:
+        base = {key: value for key, value in row.items() if key in shared}
         parsed = complete_missing_fields(base, path)
-        if (parsed.get("local_ocr_status") == "completed" and parsed.get("start_date")
-                and parsed.get("title") and not event_is_past(parsed)):
-            parsed["img_index"] = slide_index
-            candidates.append((path, parsed))
+        if event_is_past(parsed):
+            log(f"  ℹ️ Slide {slide_index} : événement daté passé")
+            continue
+        parsed["img_index"] = slide_index
+        parsed["_local_ocr_attempted"] = True
+        candidates.append((path, parsed))
+        if parsed.get("local_ocr_status") == "completed" and parsed.get("start_date") and parsed.get("title"):
             detected.append(slide_index)
     row["detected_img_indexes"] = ",".join(map(str, detected))
-    if candidates:
-        log(f"  ✅ Carrousel : {len(candidates)} flyer(s) Event autonome(s), couvertures/agendas ignorés")
-        return candidates
-    # Carrousel illustrant une seule fiche manuelle : une seule création, jamais
-    # une fiche dupliquée par image. Le premier média original suffit ici.
-    if row.get("title") and row.get("start_date"):
-        log("  ℹ️ Carrousel mono-Event : une seule création depuis le premier média")
-        return [(local_files[0], row)]
-    # Même si les diapositives ne permettent pas d'identifier un événement
-    # automatiquement, ne perdons pas un média réellement téléchargé. Une
-    # seule image est envoyée au BO comme EventTmp incomplet ; l'utilisateur
-    # peut alors renseigner le titre dans le modal de validation. Les autres
-    # diapositives ne sont pas envoyées afin de ne créer aucun doublon.
-    fallback = dict(row)
-    fallback["local_ocr_status"] = "ambiguous_carousel_manual_review"
-    fallback["detected_img_indexes"] = ""
-    log("  ℹ️ Carrousel ambigu : première image conservée pour validation manuelle")
-    return [(local_files[0], fallback)]
+    return candidates
 
 
 def resolve_city_id(city_slug: str, base_url: str, verify_ssl: bool) -> int:
@@ -592,6 +637,122 @@ def resolve_city_id(city_slug: str, base_url: str, verify_ssl: bool) -> int:
 # EXCEL
 # ─────────────────────────────────────────────
 
+INSTAGRAM_MAX_COLLECTION_ATTEMPTS = 3
+MANUAL_INSTAGRAM_COLUMN = "image_fichiers"
+MANUAL_INSTAGRAM_FOLDER = "images_manuelles"
+
+
+def manual_flyer_entries(value) -> list[tuple[int | None, str]]:
+    entries = []
+    for token in re.split(r"[;\n]+", str(value or "")):
+        token = token.strip()
+        if not token:
+            continue
+        index, separator, name = token.partition("=")
+        name = (name if separator else token).strip()
+        if separator and not re.fullmatch(r"[1-9]\d{0,2}", index.strip()):
+            raise ValueError("Position de fichier invalide. Exemple : 2=vendredi.jpg.")
+        if not name or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or Path(name).suffix.lower() not in {
+            ".jpg", ".jpeg", ".png", ".webp", ".gif",
+        }:
+            raise ValueError("image_fichiers attend des noms simples d’images, sans URL ni sous-dossier.")
+        entries.append((int(index.strip()) if separator else None, name))
+    if not entries or len({name.casefold() for _, name in entries}) != len(entries):
+        raise ValueError("Indiquez un fichier distinct par flyer dans image_fichiers.")
+    return entries
+
+
+def manual_flyer_slots(value, folder: Path, positions: set[int] | None):
+    entries = manual_flyer_entries(value)
+    if any(index is not None for index, _ in entries):
+        if any(index is None for index, _ in entries):
+            raise ValueError("Numérotez tous les fichiers ou aucun.")
+        indexes = [index for index, _ in entries]
+    else:
+        indexes = sorted(positions) if positions else list(range(1, len(entries) + 1))
+    if (len(indexes) != len(entries) or len(set(indexes)) != len(indexes)
+            or min(indexes) < 1 or max(indexes) > 100 or (positions and set(indexes) != positions)):
+        raise ValueError("Il faut un fichier par position sélectionnée, sans doublon ni position hors plage.")
+    root = folder.resolve()
+    if root != folder.parent.resolve() / folder.name:
+        raise ValueError("Le dossier images_manuelles ne doit pas rediriger vers un autre répertoire.")
+    slots = [None] * max(indexes)
+    versions = {}
+    for index, (_, name) in zip(indexes, entries):
+        path = root / name
+        if path.resolve().parent != root or path.is_symlink() or not path.is_file():
+            raise ValueError(f"Image introuvable dans {MANUAL_INSTAGRAM_FOLDER} : {name}")
+        version = curate_workbook_version(path)
+        with path.open("rb") as handle:
+            suffix = image_file_suffix(handle.read(16))
+        if suffix is None or suffix not in {path.suffix.lower(), ".jpg" if path.suffix.lower() == ".jpeg" else ""}:
+            raise ValueError(f"Format image non reconnu ou extension incorrecte : {name}")
+        if version[1] > MAX_IMAGE_BYTES:
+            raise ValueError(f"Image trop volumineuse : {name}")
+        slots[index - 1] = path
+        versions[path] = version
+    return slots, versions
+
+
+def manual_instagram_can_resume(status: str, values: dict) -> bool:
+    if not str(values.get(MANUAL_INSTAGRAM_COLUMN) or "").strip():
+        return False
+    try:
+        result = json.loads(values.get("inspection_result") or "{}")
+        stage = result.get("stage")
+    except (AttributeError, TypeError, ValueError):
+        stage = None
+    return (status == "failed" and stage != "bo") or (
+        status == "review" and stage in {"collecte", "fichier_manuel"}
+    )
+
+
+def cleanup_confirmed_manual_flyers(sheet, versions: dict, folder: Path) -> list[str]:
+    """Ne retire que les fichiers confirmés et inutilisés par une autre ligne."""
+    header = {str(cell.value or "").strip().lower(): cell.column for cell in sheet[1]}
+    protected = set()
+    for row_index in range(2, sheet.max_row + 1):
+        status = str(sheet.cell(row_index, header["status"]).value or "").strip().lower()
+        value = sheet.cell(row_index, header[MANUAL_INSTAGRAM_COLUMN]).value
+        if status != "done" and value:
+            try:
+                protected.update(name.casefold() for _, name in manual_flyer_entries(value))
+            except ValueError:
+                return []  # Une référence ambiguë ne doit déclencher aucune suppression.
+
+    root = folder.resolve()
+    if root != folder.parent.resolve() / folder.name:
+        return []
+    removed = []
+    for path, version in versions.items():
+        if path.parent != root or path.name.casefold() in protected or path.is_symlink() or path.resolve().parent != root:
+            continue
+        try:
+            if curate_workbook_version(path) == version:
+                path.unlink()
+                removed.append(path.name)
+        except OSError as exc:
+            log(f"  ⚠️ Fichier confirmé, non retiré du dépôt Drive : {path.name} ({exc})")
+    return removed
+
+
+def instagram_collection_failure(row: dict, reason: str) -> None:
+    attempts = 0
+    if str(row.get("status") or "").strip().lower() == "retry":
+        try:
+            previous = json.loads(row.get("inspection_result") or "{}")
+            if previous.get("source") == "instagram" and previous.get("stage") == "collecte" and previous.get("url") == row["url"]:
+                attempts = max(0, int(previous.get("attempts") or 0))
+        except (AttributeError, TypeError, ValueError):
+            pass
+    attempts += 1
+    row["_instagram_status"] = "retry" if attempts < INSTAGRAM_MAX_COLLECTION_ATTEMPTS else "review"
+    row["inspection_result"] = json.dumps({
+        "source": "instagram", "stage": "collecte", "url": row["url"],
+        "attempts": attempts, "error": reason[:3000],
+    }, ensure_ascii=False)
+
+
 def read_pending_rows(sheet) -> list:
     headers = [str(c.value).strip().lower() if c.value else "" for c in sheet[1]]
     rows    = []
@@ -599,7 +760,10 @@ def read_pending_rows(sheet) -> list:
         values = {headers[i]: (cell.value or "") for i, cell in enumerate(row) if i < len(headers)}
         status = str(values.get("status", "")).strip().lower()
         url    = str(values.get("url", "")).strip()
-        if status == "pending" and url.startswith("http"):
+        instagram = sheet.title == "Instagram"
+        eligible = status == "pending" or (instagram and (status == "retry" or manual_instagram_can_resume(status, values)))
+        has_manual_files = instagram and bool(str(values.get(MANUAL_INSTAGRAM_COLUMN) or "").strip())
+        if eligible and (url.startswith("http") or (instagram and url) or has_manual_files):
             values["row_idx"] = row_idx
             values["url"] = url
             rows.append(values)
@@ -609,6 +773,7 @@ def read_pending_rows(sheet) -> list:
 def ensure_curate_columns(workbook) -> bool:
     """Ajoute les champs de curation sans déplacer ni réécrire les colonnes existantes."""
     required = [
+        "status", "notes", "processed_at",
         "target_type", "target_string_id", "organizer_is_location", "organizer_type",
         "organizer_string_id", "description", "start_date", "start_hour", "end_date",
         "end_hour", "event_category_ref", "principal_activity_category_string_id",
@@ -646,7 +811,7 @@ def ensure_curate_columns(workbook) -> bool:
             sheet.cell(row=1, column=legacy_index + 1).value = "excluded_img_indexes"
             headers[legacy_index] = "excluded_img_indexes"
             changed = True
-        for header in required:
+        for header in required + ([MANUAL_INSTAGRAM_COLUMN] if sheet_name == "Instagram" else []):
             if header not in headers:
                 sheet.cell(row=1, column=sheet.max_column + 1).value = header
                 headers.append(header)
@@ -657,7 +822,7 @@ def ensure_curate_columns(workbook) -> bool:
 def configure_curate_selectors(workbook) -> None:
     """Sélecteurs et formats conservés dans Excel/Google Sheets."""
     lists = {
-        'status': '"pending,split,done,error,skip"',
+        'status': '"pending,retry,review,split,done,error,failed,skip"',
         'target_type': '"PLACE,SHOP,EQUIPMENT"',
         'organizer_is_location': '"oui,non"',
         'organizer_type': '"PAGE,PARTNER"',
@@ -732,10 +897,11 @@ def create_excel_template(zone: str):
 
     for sheet_name in SHEET_HANDLERS.keys():
         ws = wb.create_sheet(sheet_name)
-        ws.append(headers)
-        example = {header: "" for header in headers}
+        sheet_headers = headers + ([MANUAL_INSTAGRAM_COLUMN] if sheet_name == "Instagram" else [])
+        ws.append(sheet_headers)
+        example = {header: "" for header in sheet_headers}
         example.update({"url": examples.get(sheet_name, ""), "status": "pending", "notes": "exemple", "added_at": datetime.now().strftime('%Y-%m-%d')})
-        ws.append([example[header] for header in headers])
+        ws.append([example[header] for header in sheet_headers])
         ws.column_dimensions['A'].width = 70
         ws.column_dimensions['B'].width = 12
         ws.column_dimensions['C'].width = 28
@@ -807,33 +973,6 @@ def handle_html(page, row: dict, base_url: str, city_id: int,
 
 
 
-def _visible_indexes(locator):
-    visible = []
-    try:
-        count = locator.count()
-    except Exception:
-        return visible
-    for index in range(count):
-        try:
-            if locator.nth(index).is_visible():
-                visible.append(index)
-        except Exception:
-            pass
-    return visible
-
-
-def _save_playwright_image_response(response, local_path: Path) -> bool:
-    try:
-        body = response.body()
-        content_type = (response.headers.get("content-type") or "").lower()
-        if not body or "image/" not in content_type:
-            return False
-        local_path.write_bytes(body)
-        return True
-    except Exception:
-        return False
-
-
 def extract_instagram_context(page) -> dict:
     """Lit la légende et le compte depuis la page Instagram déjà ouverte."""
     context = {"description": "", "source_account": "", "source_name": ""}
@@ -863,10 +1002,17 @@ def extract_instagram_context(page) -> dict:
     return context
 
 
-def should_use_instagram_caption(row: dict) -> bool:
-    """Ignore la légende globale uniquement pour un planning découpé en slides."""
-    content_mode = str(row.get("instagram_content_mode") or "").strip().upper()
-    return content_mode != "PLANNING_INSTAGRAM"
+def instagram_is_agenda(row: dict) -> bool:
+    return str(row.get("instagram_content_mode") or "").strip().upper() == "PLANNING_INSTAGRAM" or any(
+        str(row.get(field) or "").strip() for field in (
+            "img_index", "image_index", "included_img_indexes", "excluded_img_indexes", "ignored_img_indexes",
+        )
+    )
+
+
+def should_use_instagram_caption(row: dict, media_count: int = 1) -> bool:
+    """Seul un post mono-image hors agenda peut fournir sa légende."""
+    return media_count == 1 and not instagram_is_agenda(row)
 
 
 def validate_instagram_planning_selection(row: dict) -> tuple[bool, str]:
@@ -1046,8 +1192,10 @@ def download_from_igram_world(
     page,
     instagram_url: str,
     image_dir: Path,
-    pid: str
-) -> list:
+    pid: str,
+    *,
+    positions: set[int] | None = None,
+) -> list[Path | None]:
     """
     Parcours igram.world comme un utilisateur :
       1. ouvrir la page d'accueil française ;
@@ -1131,187 +1279,196 @@ def download_from_igram_world(
 
     log("  ⏳ URL envoyée à igram.world, attente du résultat...")
 
-    # Le résultat réel contient un ou plusieurs liens .button__download.
-    # Une publication simple en expose un ; un carrousel en expose plusieurs.
     result_links = page.locator(
         ".output-list a.button__download[href], "
         ".output-component a.button__download[href], "
-        ".search-result a.button__download[href], "
-        "a.button__download[href]"
+        ".search-result a.button__download[href]"
     )
+    results_deadline = time.monotonic() + 20
+    next_popup_check = 0
+    while time.monotonic() < results_deadline:
+        if result_links.count() and result_links.first.is_visible(timeout=250):
+            break
+        if time.monotonic() >= next_popup_check:
+            close_igram_ad_popup(page)
+            next_popup_check = time.monotonic() + 4
+        page.wait_for_timeout(500)
+    else:
+        raise RuntimeError("iGram n’a fourni aucun bouton de téléchargement pour ce post.")
 
-    hrefs = []
-    for _ in range(20):
-        close_igram_ad_popup(page)
-        try:
-            if result_links.count() and result_links.first.is_visible(timeout=250):
-                break
-        except Exception:
-            pass
-        page.wait_for_timeout(1000)
-
-    # Attendre que le nombre de diapositives soit stable avant de les lire.
-    previous_count = -1
+    # Conserver l’ordre du résultat iGram. Une liste instable ou un lien en
+    # double ne suffit pas pour garantir quelle image occupe chaque position.
+    previous = []
     stable_rounds = 0
     for _ in range(12):
-        count = result_links.count()
-        stable_rounds = stable_rounds + 1 if count == previous_count and count > 0 else 0
-        previous_count = count
-        if stable_rounds >= 2:
+        current = [result_links.nth(index).get_attribute("href") for index in range(result_links.count())]
+        stable_rounds = stable_rounds + 1 if current and current == previous else 0
+        previous = current
+        if stable_rounds >= 3:
             break
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(750)
+    else:
+        raise RuntimeError("La liste des médias iGram ne s’est pas stabilisée.")
 
-    for index in range(result_links.count()):
-        href = result_links.nth(index).get_attribute("href")
-        if href and href.startswith("http") and href not in hrefs:
-            hrefs.append(href)
+    if any(not href for href in previous):
+        raise RuntimeError("Un lien iGram manque dans le carrousel.")
+    hrefs = [urljoin(page.url, href) for href in previous]
+    if len(set(hrefs)) != len(hrefs) or any(urlparse(href).scheme != "https" for href in hrefs):
+        raise RuntimeError("Les liens iGram ne permettent pas de vérifier les positions du carrousel.")
+    if positions and (min(positions) < 1 or max(positions) > len(hrefs)):
+        raise RuntimeError(f"Le résultat iGram ne contient pas toutes les positions demandées (1..{len(hrefs)}).")
 
-    if not hrefs:
-        log("  ⚠️ Le bouton de téléchargement du résultat n'est pas apparu")
-        close_igram_ad_popup(page)
-        candidates = page.locator(
-            ".output-list img, .output-list video, "
-            ".output-component img, .output-component video, "
-            ".search-result img, .search-result video"
-        ).evaluate_all(r"""
-            elements => elements.map(el => ({
-                src: el.currentSrc || el.src || '',
-                width: el.naturalWidth || el.videoWidth || 0,
-                height: el.naturalHeight || el.videoHeight || 0,
-                context: `${el.alt || ''} ${el.className || ''} ${el.closest('a,article,section,div')?.className || ''}`.toLowerCase()
-            })).filter(item =>
-                /^https?:\/\//i.test(item.src)
-                && item.width >= 300
-                && item.height >= 300
-                && !/(logo|avatar|icon|favicon|advert|publicit|banner|doubleclick|googleads)/i.test(`${item.src} ${item.context}`)
-            ).sort((a, b) => (b.width * b.height) - (a.width * a.height))
-        """)
-        if not candidates:
-            log("  ⚠️ Aucune grande image de résultat exploitable")
-            return []
-        hrefs = list(dict.fromkeys(item["src"] for item in candidates))
-        log(
-            f"  ✅ {len(hrefs)} média(s) de résultat détecté(s) directement"
-        )
-
-    log(f"  ✅ Résultat igram.world prêt : {len(hrefs)} média(s)")
-    output_dir = image_dir / f"carousel_{pid}" if len(hrefs) > 1 else image_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(mkdtemp(prefix=f"igram-{pid}-", dir=image_dir))
     saved = []
-    hashes = set()
-    for index, href in enumerate(hrefs):
-        response = page.request.get(href, headers={"Referer": page.url}, timeout=90000)
-        if not response.ok:
-            log(f"  ⚠️ Diapo #{index + 1} : HTTP {response.status}")
+    for position, href in enumerate(hrefs, 1):
+        if positions is not None and position not in positions:
+            saved.append(None)
             continue
-        body = response.body()
-        digest = hashlib.sha256(body).hexdigest()
-        if not body or digest in hashes:
-            continue
-        hashes.add(digest)
-        content_type = (response.headers.get("content-type") or "").lower()
-        suffix = ".png" if "png" in content_type else ".webp" if "webp" in content_type else ".jpg"
-        local_path = output_dir / f"ig_{pid}_{index}{suffix}"
-        local_path.write_bytes(body)
-        if local_path.stat().st_size < 10_000:
-            local_path.unlink(missing_ok=True)
-            log(f"  ⚠️ Diapo #{index + 1} suspecte, ignorée")
-            continue
-        saved.append(local_path)
-        log(f"  📥 Diapo #{index + 1} : {local_path} ({local_path.stat().st_size // 1024} Ko)")
-    return saved
-
-
-def download_from_instagram_page(page, instagram_url: str, image_dir: Path,
-                                 pid: str) -> list[Path]:
-    """Secours direct : télécharge les grandes images visibles du post public."""
-    page.goto(instagram_url, wait_until="domcontentloaded", timeout=45000)
-    page.wait_for_timeout(2500)
-    urls: list[str] = []
-    for _ in range(10):
-        candidates = page.locator("article img").evaluate_all(r"""
-            images => images.map(img => ({
-                src: img.currentSrc || img.src || '',
-                width: img.naturalWidth || 0,
-                height: img.naturalHeight || 0,
-                alt: (img.alt || '').toLowerCase()
-            })).filter(item =>
-                /^https?:\/\//i.test(item.src)
-                && item.width >= 300 && item.height >= 300
-                && !/(photo de profil|profile picture|avatar)/i.test(item.alt)
-            ).sort((a,b) => (b.width*b.height)-(a.width*a.height))
-        """)
-        for item in candidates:
-            if item["src"] not in urls:
-                urls.append(item["src"])
-        next_button = page.locator(
-            "article button[aria-label='Next'], article button[aria-label='Suivant']"
-        ).last
         try:
-            if not next_button.is_visible(timeout=500):
-                break
-            next_button.click()
-            page.wait_for_timeout(900)
-        except Exception:
-            break
-    if not urls:
-        log("  ⚠️ Instagram direct : aucune image publique exploitable")
-        return []
-    output_dir = image_dir / f"carousel_{pid}" if len(urls) > 1 else image_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
-    saved: list[Path] = []
-    hashes: set[str] = set()
-    for index, media_url in enumerate(urls):
-        response = page.request.get(media_url, headers={"Referer": instagram_url}, timeout=90000)
-        if not response.ok:
-            continue
-        body = response.body()
-        digest = hashlib.sha256(body).hexdigest()
-        if len(body) < 10_000 or digest in hashes:
-            continue
-        hashes.add(digest)
-        content_type = (response.headers.get("content-type") or "").lower()
-        suffix = ".png" if "png" in content_type else ".webp" if "webp" in content_type else ".jpg"
-        path = output_dir / f"ig_{pid}_direct_{index}{suffix}"
-        path.write_bytes(body)
-        saved.append(path)
-    if saved:
-        log(f"  ✅ Instagram direct : {len(saved)} média(s) original(aux) récupéré(s)")
+            response = page.request.get(href, headers={"Referer": page.url}, timeout=20000)
+            try:
+                if not response.ok:
+                    raise RuntimeError(f"HTTP {response.status}")
+                mime = (response.headers.get("content-type") or "").lower()
+                if mime.startswith("video/"):
+                    saved.append(None)
+                    continue
+                size = response.headers.get("content-length", "")
+                if size.isdigit() and int(size) > MAX_IMAGE_BYTES:
+                    raise RuntimeError("image trop volumineuse")
+                body = response.body()
+                if len(body) > MAX_IMAGE_BYTES:
+                    raise RuntimeError("image trop volumineuse")
+                suffix = image_file_suffix(body)
+                if suffix is None:
+                    raise RuntimeError("contenu non reconnu comme image")
+                local_path = output_dir / f"ig_{pid}_{position}{suffix}"
+                local_path.write_bytes(body)
+                saved.append(local_path)
+            finally:
+                response.dispose()
+        except Exception as exc:
+            raise RuntimeError(f"iGram : diapo {position}/{len(hrefs)} illisible ({exc}). Fichiers conservés dans {output_dir}") from exc
     return saved
+
+
+def instagram_skip(row: dict, reason: str) -> bool:
+    row["_skip_instagram"] = True
+    row["inspection_result"] = json.dumps({"source": "instagram", "motif": reason}, ensure_ascii=False)
+    log(f"  ℹ️ {reason}")
+    return True
 
 
 def handle_instagram(page, row: dict, base_url: str, city_id: int,
                      verify_ssl: bool, dry_run: bool, zone: str,
-                     inspect_only: bool = False) -> bool:
+                     inspect_only: bool = False, before_upload=None, manual_image_dir: Path | None = None) -> bool:
     url = row["url"]
     log(f"  [INSTAGRAM] {url}")
+    parsed_url = urlparse(url)
+    path = parsed_url.path
+    if re.search(r'(?:^|/)reels?(?:/|$)', path, re.I):
+        return instagram_skip(row, "Reel ignoré")
 
     if dry_run:
         log("  [DRY RUN] serait téléchargé et envoyé")
         return True
 
-    image_dir = get_image_dir(zone)
-    post_id = re.search(r'/p/([A-Za-z0-9_-]+)', url)
-    pid = post_id.group(1) if post_id else "unknown"
+    manual = str(row.get(MANUAL_INSTAGRAM_COLUMN) or "").strip()
+    post_id = POST_URL.fullmatch(re.split(r'[?#]', url, maxsplit=1)[0])
+    if not post_id and not manual:
+        row["inspection_result"] = json.dumps({"source": "instagram", "error": "Lien direct /p/ Instagram attendu."})
+        return False
 
-    # La page Instagram sert uniquement à récupérer son contexte éditorial.
-    # `og:image` est une vignette potentiellement recadrée et ne doit jamais
-    # devenir le média de l'événement. Le média est obligatoirement obtenu par
-    # un vrai téléchargement depuis un bouton de téléchargement.
-    page.goto(url, wait_until="domcontentloaded", timeout=45000)
-    instagram_context = extract_instagram_context(page)
+    excel_selects_media = any(
+        str(row.get(key) or "").strip()
+        for key in ("img_index", "image_index", "included_img_indexes", "excluded_img_indexes")
+    )
+    link_indexes = parse_qs(parsed_url.query, keep_blank_values=True).get("img_index")
+    if not excel_selects_media and link_indexes is not None:
+        if len(link_indexes) != 1 or not re.fullmatch(r"[1-9]\d*", link_indexes[0]):
+            row["inspection_result"] = json.dumps({"source": "instagram", "error": "Position img_index invalide dans le lien."})
+            return False
+        row["img_index"] = link_indexes[0]
+
+    selected_index = str(row.get("img_index") or row.get("image_index") or "").strip()
+    selected_indexes = selected_index or str(row.get("included_img_indexes") or "").strip()
+    explicit_planning = str(row.get("instagram_content_mode") or "").strip().upper() == "PLANNING_INSTAGRAM"
+    if selected_indexes and not re.fullmatch(r"[1-9]\d*(?:[,;\s]+[1-9]\d*)*", selected_indexes):
+        row["inspection_result"] = json.dumps({
+            "source": "instagram", "stage": "fichier_manuel", "error": "Sélection de positions Instagram invalide.",
+        }, ensure_ascii=False)
+        return False
+    positions = {int(value) for value in re.findall(r"\d+", selected_indexes)} or None
+    legacy_group = bool(selected_index and positions and len(positions) > 1 and not explicit_planning)
+    if explicit_planning and selected_index and positions and len(positions) > 1:
+        row.update(img_index="", image_index="", included_img_indexes=selected_indexes)
+    instagram_context = {}
+    official_media = False
+    if manual:
+        try:
+            if manual_image_dir is None:
+                raise ValueError(f"Dossier de dépôt {MANUAL_INSTAGRAM_FOLDER} indisponible.")
+            local_files, row["_manual_instagram_files"] = manual_flyer_slots(manual, manual_image_dir, positions)
+            if not positions and len(local_files) > 1:
+                row["included_img_indexes"] = ",".join(str(i) for i, file in enumerate(local_files, 1) if file is not None)
+            elif not positions and explicit_planning:
+                row["img_index"] = "1"
+            log(f"  ✅ {len(row['_manual_instagram_files'])} flyer(s) du dossier Drive")
+        except (OSError, ValueError) as exc:
+            row["inspection_result"] = json.dumps({
+                "source": "instagram", "stage": "fichier_manuel", "error": str(exc),
+            }, ensure_ascii=False)
+            return False
+
     planning_valid, planning_error = validate_instagram_planning_selection(row)
     if not planning_valid:
-        row["inspection_result"] = json.dumps({
-            "source": "instagram", "error": planning_error,
-        }, ensure_ascii=False)
+        row["inspection_result"] = json.dumps({"source": "instagram", "error": planning_error}, ensure_ascii=False)
         log(f"  ❌ {planning_error}")
         return False
-    indexed_slide = bool(str(row.get("img_index") or row.get("image_index") or "").strip())
-    # Un carrousel ordinaire peut partager une légende utile avec la slide
-    # sélectionnée. PLANNING_INSTAGRAM désigne au contraire une légende-agenda
-    # globale, qui ne doit jamais polluer les événements extraits slide par slide.
-    use_instagram_caption = should_use_instagram_caption(row)
+
+    if not manual:
+        image_dir = get_image_dir(zone)
+        image_dir.mkdir(parents=True, exist_ok=True)
+        browser_html = None
+        if page is not None:
+            try:
+                response = page.goto(url, wait_until="domcontentloaded", timeout=15000)
+                if response and response.ok:
+                    redirect = urlparse(response.url)
+                    if redirect.hostname in {"www.instagram.com", "instagram.com"} and re.search(r'(?:^|/)reels?(?:/|$)', redirect.path, re.I):
+                        return instagram_skip(row, "Reel ignoré après redirection Instagram.")
+                    browser_html = page.content()
+                    instagram_context = extract_instagram_context(page)
+            except Exception as exc:
+                log(f"  ⚠️ Page Instagram non disponible dans Playwright ({type(exc).__name__})")
+        try:
+            if positions is not None:
+                positions -= instagram_excluded_positions(row)
+            local_files, public_caption = collect_public_images(url, image_dir, browser_html=browser_html, positions=positions)
+            official_media = True
+            if public_caption and not instagram_context.get("description"):
+                instagram_context["description"] = public_caption
+            log("  ✅ Médias identifiés depuis les données publiques Instagram")
+        except IndexError as exc:
+            row["inspection_result"] = json.dumps({"source": "instagram", "stage": "fichier_manuel", "error": str(exc)}, ensure_ascii=False)
+            return False
+        except RuntimeError as public_error:
+            log(f"  ⚠️ {public_error}")
+            try:
+                if page is None:
+                    raise RuntimeError("Playwright indisponible.")
+                local_files = download_from_igram_world(page, url, image_dir, post_id[1], positions=positions)
+            except Exception as igram_error:
+                reason = f"{public_error} | iGram : {igram_error}"
+                instagram_collection_failure(row, reason)
+                log(f"  ❌ {reason}")
+                return False
+
+    if not any(local_files):
+        reason = "Aucun flyer image aux positions demandées." if positions else "Post vidéo sans flyer image."
+        return instagram_skip(row, reason)
+
+    use_instagram_caption = official_media and should_use_instagram_caption(row, len(local_files))
     for key, value in instagram_context.items():
         if key == "description" and not use_instagram_caption:
             continue
@@ -1319,8 +1476,8 @@ def handle_instagram(page, row: dict, base_url: str, city_id: int,
         replace_social_prefix = key == "description" and re.match(r"^\d+[\s\d.,]*\s+(?:likes?|mentions?)", current, re.I)
         if value and (not current or replace_social_prefix):
             row[key] = value
-    # La légende est du texte : les règles locales peuvent en extraire dates et
-    # heures sans OCR et sans LLM, avant même le téléchargement du média.
+    # Pour un post mono-image, les règles locales peuvent lire les horaires
+    # dans la légende sans OCR ni LLM.
     caption = str(row.get("description") or "") if use_instagram_caption else ""
     if caption:
         caption_fields = extract_event_fields(caption)
@@ -1337,194 +1494,84 @@ def handle_instagram(page, row: dict, base_url: str, city_id: int,
             row["end_hour"] = estimated_end_hour(row["start_hour"])
             row["end_hour_is_estimated"] = True
     resolve_instagram_location(row, base_url, verify_ssl, url)
-    if inspect_only and "/reel/" in url and all(str(row.get(key) or "").strip() for key in
-                            ("title", "start_date", "start_hour", "target_string_id")):
+
+    split_events = instagram_is_agenda(row) and not legacy_group
+    if not split_events and not inspect_only:
+        flyers = selected_event_flyers(local_files, row)
+        if not flyers:
+            row["inspection_result"] = json.dumps({"source": "instagram", "error": "Aucun flyer image aux positions demandées."}, ensure_ascii=False)
+            return False
+        if event_is_past(row):
+            return instagram_skip(row, "Date explicite passée.")
+        if before_upload:
+            before_upload(flyers)
+        ok = send_event_flyers(flyers, base_url, city_id, verify_ssl, row, url)
+        if ok and manual:
+            row["_confirmed_manual_instagram_files"] = {path: row["_manual_instagram_files"][path] for path in flyers}
         row["inspection_result"] = json.dumps({
-            "source": "instagram_caption",
-            "title": row.get("title"), "start_date": excel_value(row.get("start_date")),
-            "start_hour": excel_value(row.get("start_hour")), "end_hour": excel_value(row.get("end_hour")),
-            "end_hour_is_estimated": bool(row.get("end_hour_is_estimated")),
-            "target_type": row.get("target_type"), "target_string_id": row.get("target_string_id"),
-            "media_downloaded": False, "ocr_used": False,
+            "source": "instagram", "stage": "bo", "resultats": row.pop("_instagram_results", []),
         }, ensure_ascii=False)
-        log("  ✅ Légende suffisante : inspection terminée sans OCR ni téléchargement média")
-        return True
-    for igram in IGRAM_SITES:
-        log(f"  Tentative via {igram['name']}...")
+        return ok
 
-        try:
-            if igram["name"] == "igram.world":
-                local_files = download_from_igram_world(
-                    page,
-                    url,
-                    image_dir,
-                    pid
-                )
+    candidates = carousel_event_rows(local_files, row)
+    if inspect_only:
+        inspections = []
+        for local_path, event_row in candidates:
+            payload = manual_event_payload(event_row, url, local_path)
+            payload["image_file"] = local_path.name
+            payload["img_index"] = event_row.get("img_index")
+            inspections.append(payload)
+        row["_inspection_candidates"] = inspections
+        if len(inspections) == 1:
+            for key, value in inspections[0].items():
+                if key in MANUAL_EVENT_FIELDS and value and not str(row.get(key) or "").strip():
+                    row[key] = value
+        row["inspection_result"] = json.dumps(inspections, ensure_ascii=False)
+        log(f"  ✅ Inspection seule : {len(inspections)} candidat(s), aucun envoi serveur")
+        return bool(inspections)
 
-                if not local_files:
-                    log("  ⚠️ igram.world : aucun fichier récupéré")
-                    continue
+    if not candidates:
+        row["inspection_result"] = json.dumps({"source": "instagram", "error": "Aucun événement exploitable sur les images sélectionnées."}, ensure_ascii=False)
+        return False
+    if before_upload:
+        before_upload([path for path, _ in candidates])
+    results = []
+    confirmed = 0
+    for local_path, event_row in candidates:
+        log(f"  📤 Envoi OCR : {local_path.name} ({local_path.stat().st_size // 1024} Ko)")
+        event_row["_instagram_results"] = results
+        if send_image(local_path, base_url, city_id, verify_ssl, event_row, url,
+                      allow_image_only_tmp=True, one_event_per_flyer=True):
+            confirmed += 1
+    row["inspection_result"] = json.dumps({
+        "source": "instagram", "stage": "bo", "confirmes": confirmed,
+        "attendus": len(candidates), "resultats": results,
+    }, ensure_ascii=False)
+    ok = confirmed == len(candidates)
+    if ok and manual:
+        row["_confirmed_manual_instagram_files"] = {
+            path: row["_manual_instagram_files"][path] for path, _ in candidates
+        }
+    return ok
 
-                planning_mode = str(row.get("instagram_content_mode") or "").strip().upper() == "PLANNING_INSTAGRAM"
-                if not planning_mode and not inspect_only:
-                    flyers = selected_event_flyers(local_files, row)
-                    if not flyers:
-                        log("  ❌ Aucun flyer sélectionné dans le carrousel")
-                        return False
-                    return send_event_flyers(flyers, base_url, city_id, verify_ssl, row, url)
 
-                if inspect_only:
-                    inspections = []
-                    for local_path, event_row in carousel_event_rows(local_files, row):
-                        payload = manual_event_payload(event_row, url, local_path)
-                        payload["image_file"] = local_path.name
-                        payload["img_index"] = event_row.get("img_index")
-                        inspections.append(payload)
-                    row["_inspection_candidates"] = inspections
-                    if len(inspections) == 1:
-                        for key, value in inspections[0].items():
-                            if key in MANUAL_EVENT_FIELDS and value and not str(row.get(key) or "").strip():
-                                row[key] = value
-                    row["inspection_result"] = json.dumps(inspections, ensure_ascii=False)
-                    log(f"  ✅ Inspection seule : {len(inspections)} candidat(s), aucun envoi serveur")
-                    return bool(inspections)
+def curate_workbook_version(path: Path) -> tuple[int, int]:
+    stat = path.stat()
+    return stat.st_mtime_ns, stat.st_size
 
-                ok = False
 
-                for image_index, (local_path, event_row) in enumerate(
-                    carousel_event_rows(local_files, row)
-                ):
-                    log(
-                        f"  📤 Envoi OCR : {local_path.name} "
-                        f"({local_path.stat().st_size // 1024} Ko)"
-                    )
-
-                    if send_image(
-                        local_path, base_url, city_id, verify_ssl, event_row, url,
-                        allow_image_only_tmp=image_index == 0,
-                    ):
-                        ok = True
-
-                if ok:
-                    return True
-
-                continue
-
-            # Sites de secours : on conserve le flux générique,
-            # mais les images restent également à la racine de la zone.
-            page.goto(
-                igram["url"],
-                wait_until="domcontentloaded",
-                timeout=30000
-            )
-
-            sleep_random(2, 3)
-
-            page.locator(
-                igram["input_sel"]
-            ).first.fill(url)
-
-            sleep_random(1, 2)
-
-            page.locator(
-                igram["btn_sel"]
-            ).first.click()
-
-            try:
-                page.wait_for_selector(
-                    igram["wait_sel"],
-                    timeout=igram.get("result_timeout", 30000)
-                )
-            except Exception:
-                log(f"  ⚠️ {igram['name']} : pas de résultat")
-                continue
-
-            img_urls = page.evaluate("""
-                () => Array.from(document.querySelectorAll(
-                    'a[href*=".jpg"], a[href*=".jpeg"], '
-                    + 'a[href*=".png"], a[href*=".webp"], a[download]'
-                ))
-                .map(a => a.href)
-                .filter(h => h.startsWith('http'))
-            """)
-
-            if not img_urls:
-                log(f"  ⚠️ {igram['name']} : aucune image")
-                continue
-
-            log(f"  → {len(img_urls)} image(s)")
-            ok = False
-
-            for i, img_url in enumerate(img_urls):
-                try:
-                    response = page.request.get(
-                        img_url,
-                        timeout=30000
-                    )
-
-                    content_type = (
-                        response.headers.get("content-type") or ""
-                    ).lower()
-
-                    suffix = (
-                        ".png" if "png" in content_type
-                        else ".webp" if "webp" in content_type
-                        else ".jpg"
-                    )
-
-                    fname = f"ig_{pid}_{i}{suffix}"
-                    local_path = image_dir / fname
-
-                    if not _save_playwright_image_response(
-                        response,
-                        local_path
-                    ):
-                        continue
-
-                    log(
-                        f"  📥 Image enregistrée : {fname} "
-                        f"({local_path.stat().st_size // 1024} Ko)"
-                    )
-
-                    if send_image(
-                        local_path, base_url, city_id, verify_ssl, row, url,
-                        allow_image_only_tmp=i == 0,
-                    ):
-                        ok = True
-
-                except Exception as exc:
-                    log(f"  ⚠️ image {i} : {exc}")
-
-            if ok:
-                return True
-
-        except Exception as exc:
-            log(f"  ⚠️ {igram['name']} : {exc}")
-            continue
-
-    log("  Tentative directe depuis la page Instagram...")
+def save_curate_workbook(workbook, path: Path, expected_version: tuple[int, int]) -> tuple[int, int]:
+    """Un arrêt pendant l'écriture ne doit pas tronquer le classeur de suivi."""
+    with NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as handle:
+        temporary = Path(handle.name)
     try:
-        local_files = download_from_instagram_page(page, url, image_dir, pid)
-        if local_files:
-            planning_mode = str(row.get("instagram_content_mode") or "").strip().upper() == "PLANNING_INSTAGRAM"
-            if not planning_mode and not inspect_only:
-                flyers = selected_event_flyers(local_files, row)
-                return bool(flyers) and send_event_flyers(flyers, base_url, city_id, verify_ssl, row, url)
-            if inspect_only:
-                inspections = [manual_event_payload(event_row, url, local_path)
-                               for local_path, event_row in carousel_event_rows(local_files, row)]
-                row["inspection_result"] = json.dumps(inspections, ensure_ascii=False)
-                return bool(inspections)
-            ok = False
-            for image_index, (local_path, event_row) in enumerate(carousel_event_rows(local_files, row)):
-                ok = send_image(local_path, base_url, city_id, verify_ssl, event_row, url,
-                                allow_image_only_tmp=image_index == 0) or ok
-            if ok:
-                return True
-    except Exception as exc:
-        log(f"  ⚠️ Instagram direct : {exc}")
-    log("  ❌ Aucun téléchargement original Instagram/iGram disponible")
-    return False
+        workbook.save(temporary)
+        if curate_workbook_version(path) != expected_version:
+            raise RuntimeError("Le classeur a été modifié pendant le passage. Les changements externes ont été conservés.")
+        temporary.replace(path)
+        return curate_workbook_version(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 # ─────────────────────────────────────────────
@@ -1579,13 +1626,26 @@ def main():
         log(f"   Lance : python ingest_manual_curate.py --zone={zone} --init")
         sys.exit(1)
 
+    workbook_version = curate_workbook_version(curate_file)
     wb = openpyxl.load_workbook(
         curate_file,
         keep_vba=curate_file.suffix.lower() == ".xlsm",
     )
+
+    def save_queue():
+        nonlocal workbook_version
+        workbook_version = save_curate_workbook(wb, curate_file, workbook_version)
+
     ensure_curate_columns(wb)
     configure_curate_selectors(wb)
-    wb.save(curate_file)
+    manual_image_dir = curate_file.resolve().parent / MANUAL_INSTAGRAM_FOLDER
+    if not dry_run:
+        if "Instagram" in wb.sheetnames and not args.inspect_only:
+            try:
+                manual_image_dir.mkdir(exist_ok=True)
+            except OSError as exc:
+                log(f"⚠️ Dossier de dépôt Instagram indisponible : {exc}")
+        save_queue()
     log("✅ Colonnes et sélecteurs de curation événementielle vérifiés")
 
     sheets_to_process = (
@@ -1593,6 +1653,8 @@ def main():
         if args.sheet.lower() == "all"
         else [args.sheet] if args.sheet in wb.sheetnames else []
     )
+    if args.inspect_only:
+        sheets_to_process = [sheet for sheet in sheets_to_process if sheet == "Instagram"]
 
     if not sheets_to_process:
         log(f"❌ Onglet(s) introuvable(s). Disponibles : {wb.sheetnames}")
@@ -1611,14 +1673,15 @@ def main():
         log("✅ Aucune URL pending.")
         return
 
-    if sync_playwright is None:
-        raise RuntimeError("Playwright requis pour traiter les URLs : pip install playwright && python -m playwright install chromium")
-
     log(f"\nTotal : {sum(len(r) for r in all_rows.values())} URLs")
 
-    stats = {"done": 0, "errors": 0}
+    stats = {"done": 0, "errors": 0, "skipped": 0, "retry": 0, "review": 0}
 
-    with sync_playwright() as p:
+    needs_browser = not dry_run and any(
+        sheet != "Instagram" or any(not row.get(MANUAL_INSTAGRAM_COLUMN) for row in rows)
+        for sheet, rows in all_rows.items()
+    )
+    with (sync_playwright() if needs_browser and sync_playwright else nullcontext()) as p:
 
         needs_chrome = any(s in all_rows for s in ["Facebook", "Instagram"])
         launch_args  = {"headless": False,
@@ -1627,17 +1690,21 @@ def main():
         if needs_chrome:
             launch_args["channel"] = "chrome"
 
-        browser = p.chromium.launch(**launch_args)
-        context = browser.new_context(locale="fr-FR")
-
-        if "Facebook" in all_rows:
-            load_cookies(context, "facebook")
-
-        page = context.new_page()
-        apply_stealth(page)
+        browser = None
+        page = None
+        if p is not None:
+            try:
+                browser = p.chromium.launch(**launch_args)
+                context = browser.new_context(locale="fr-FR")
+                if "Facebook" in all_rows:
+                    load_cookies(context, "facebook")
+                page = context.new_page()
+                apply_stealth(page)
+            except Exception as exc:
+                log(f"⚠️ Playwright indisponible : {exc}")
 
         # Vérifier connexion Facebook si nécessaire
-        if "Facebook" in all_rows:
+        if page is not None and "Facebook" in all_rows:
             page.goto("https://www.facebook.com", timeout=30000)
             sleep_random(2, 3)
             if "login" in page.url or "checkpoint" in page.url:
@@ -1668,14 +1735,51 @@ def main():
                 log(f"\n  → {row['url'][:80]}")
 
                 if handler_type == "instagram":
-                    ok = handle_instagram(page, row, base_url, city_id,
-                                          verify_ssl, dry_run, zone, args.inspect_only)
+                    def checkpoint_upload(files):
+                        headers = {str(c.value or "").strip().lower(): c.column for c in ws[1]}
+                        checkpoint = json.dumps({
+                            "source": "instagram", "stage": "bo",
+                            "reason": "Envoi commencé. Vérifier le BO avant toute relance si le résultat manque.",
+                            "files": [str(path) for path in files],
+                        }, ensure_ascii=False)
+                        ws.cell(row["row_idx"], headers["inspection_result"], checkpoint[:32000])
+                        update_row(ws, row["row_idx"], "review")
+                        save_queue()
+
+                    try:
+                        ok = handle_instagram(page, row, base_url, city_id, verify_ssl, dry_run,
+                                              zone, args.inspect_only, before_upload=checkpoint_upload,
+                                              manual_image_dir=manual_image_dir)
+                    except Exception as exc:
+                        log(f"  ❌ Ligne Instagram conservée pour vérification : {exc}")
+                        row["inspection_result"] = json.dumps({
+                            "source": "instagram", "stage": "bo",
+                            "error": f"Traitement interrompu : {exc}. Vérifier le BO avant une relance.",
+                        }, ensure_ascii=False)
+                        ok = False
                 else:
+                    if page is None and not dry_run:
+                        log("  ⚠️ Playwright indisponible, ligne gardée en attente")
+                        continue
                     ok = handle_html(page, row, base_url, city_id,
                                      verify_ssl, dry_run)
 
+                if row.get("_skip_instagram"):
+                    if not dry_run:
+                        headers = {str(c.value or "").strip().lower(): c.column for c in ws[1]}
+                        ws.cell(row["row_idx"], headers["inspection_result"], row["inspection_result"])
+                        update_row(ws, row["row_idx"], "skip")
+                        save_queue()
+                    stats["skipped"] += 1
+                    continue
+
                 if args.inspect_only:
                     headers = {str(c.value or "").strip().lower(): c.column for c in ws[1]}
+                    candidates = row.get("_inspection_candidates") or []
+                    if candidates and row.get("_manual_instagram_files"):
+                        row["inspection_result"] = json.dumps({
+                            "source": "instagram", "stage": "fichier_manuel", "candidats": candidates,
+                        }, ensure_ascii=False)
                     for key in (*MANUAL_EVENT_FIELDS, "img_index", "included_img_indexes", "excluded_img_indexes",
                                 "detected_img_indexes", "inspection_result"):
                         if key in headers and row.get(key) not in (None, ""):
@@ -1683,9 +1787,10 @@ def main():
                     for key in row.get("_clear_fields", []):
                         if key in headers:
                             ws.cell(row["row_idx"], headers[key], "")
-                    candidates = row.get("_inspection_candidates") or []
                     indexed_candidates = [candidate for candidate in candidates if candidate.get("img_index")]
-                    if indexed_candidates:
+                    if indexed_candidates and not row.get("_manual_instagram_files") and not str(
+                        row.get("img_index") or row.get("image_index") or ""
+                    ).strip():
                         existing = {
                             (str(ws.cell(r, headers["url"]).value or "").strip(),
                              str(ws.cell(r, headers["img_index"]).value or "").strip())
@@ -1697,8 +1802,8 @@ def main():
                                 continue
                             values = {name: "" for name in headers}
                             for name in ("target_type", "target_string_id", "organizer_is_location",
-                                         "organizer_type", "organizer_string_id", "event_category_ref",
-                                         "is_free_event", "auto_validate", "use_llm_if_missing"):
+                                         "organizer_type", "organizer_string_id", "auto_validate",
+                                         "use_llm_if_missing"):
                                 values[name] = row.get(name, "")
                             values.update(candidate)
                             values.update({"url": row["url"], "status": "pending",
@@ -1709,20 +1814,39 @@ def main():
                         ws.cell(row["row_idx"], headers["status"], "split")
                         ws.cell(row["row_idx"], headers["notes"],
                                 "Carrousel inspecté : lignes Event générées automatiquement")
-                    wb.save(curate_file)
+                    save_queue()
                 elif not dry_run:
-                    new_status = "done" if ok else "failed"
+                    new_status = "done" if ok else (
+                        row.get("_instagram_status", "review") if handler_type == "instagram" else "failed"
+                    )
+                    if handler_type == "instagram":
+                        headers = {str(c.value or "").strip().lower(): c.column for c in ws[1]}
+                        ws.cell(row["row_idx"], headers["inspection_result"], str(row.get("inspection_result") or "")[:32000])
                     update_row(ws, row["row_idx"], new_status)
-                    wb.save(curate_file)
+                    save_queue()
+                    if new_status == "done" and row.get("_confirmed_manual_instagram_files"):
+                        if curate_workbook_version(curate_file) == workbook_version:
+                            removed = cleanup_confirmed_manual_flyers(
+                                ws, row["_confirmed_manual_instagram_files"], manual_image_dir,
+                            )
+                            if removed:
+                                log(f"  🧹 Fichiers retirés du dépôt Drive : {', '.join(removed)}")
+                    if new_status in {"retry", "review"}:
+                        stats[new_status] += 1
+                        continue
 
                 stats["done" if ok else "errors"] += 1
                 sleep_random(2, 4)
 
-        browser.close()
+        if browser is not None:
+            browser.close()
 
     log(f"\n=== Résultat ===")
     log(f"  Traités : {stats['done']}")
     log(f"  Erreurs : {stats['errors']}")
+    log(f"  Ignorés : {stats['skipped']}")
+    log(f"  À retenter : {stats['retry']}")
+    log(f"  À vérifier : {stats['review']}")
 
 
 if __name__ == "__main__":

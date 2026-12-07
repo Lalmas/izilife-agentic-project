@@ -43,6 +43,8 @@ Le transfert n'est pas une suppression de la source. La fiche Shop devient une t
 
 Chaque famille possède une stratégie explicite : `COPY_MISSING`, `REPOINT`, `MERGE`, `REPORT_ONLY` ou `EXCLUDE`. Une table inconnue ou non déclarée est bloquante, pas ignorée silencieusement.
 
+Pour `SHOP → PLACE`, l’agent relie les ambiances, tags, hobbies, objets sur place et moyens de paiement à leurs tables Place. Une fusion conserve les publics déjà associés à un hobby et y ajoute ceux du Shop. Il repointe le lieu et le rattachement des événements ainsi que les produits, catégories et groupes d’options, en conservant leurs identifiants. Le plan signale tout rattachement déjà occupé par une autre Place.
+
 Le cas nominal est une fiche mal typée encore pauvre. Si elle ne possède ni produits, ni Services, ni EAP, ni autres contenus dépendants, le rapport l'indique et n'exécute aucune opération inutile sur ces familles. La couverture complète reste nécessaire pour les exceptions.
 
 ## Références polymorphes
@@ -115,6 +117,17 @@ qui préserve la compatibilité des serveurs Linux staging et production. Un tes
 de contrat source verrouille cette règle.
 
 Le plan est généré à partir du schéma réellement déployé. L'inventaire SQL local montre de nombreuses familles portant `shop_id`, `place_id`, `in_on_shop`, `in_on_place` ou un couple polymorphe ; une liste codée à la main et incomplète serait dangereuse.
+
+## Créer un parent à partir d’un événement existant
+
+Le pilote de transferts peut aussi créer une série (`EVENT_SERIE`) ou une manifestation récurrente (`ANNUAL_CELEBRATION`) et rattacher l’événement d’origine comme édition, en une transaction. L’événement garde son identifiant, ses dates, ses médias et ses réservations. Une relance retrouve le même parent.
+
+```powershell
+python scripts/izilife/commercial_centers/transfer_pilot.py event --env prod `
+  --event-ref <reference-evenement> --destination-type EVENT_SERIE
+```
+
+Le classeur accepte aussi `ACTION=APPLY` avec `run --apply` pour ces deux conversions. L’action exécute directement le rattachement avec le token de l’agent. `ACTION=PLAN` permet de consulter le résultat attendu.
 
 ## Suite du pilote centre commercial
 

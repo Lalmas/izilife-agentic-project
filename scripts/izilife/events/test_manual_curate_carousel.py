@@ -14,7 +14,7 @@ class ManualCurateCarouselTest(unittest.TestCase):
             "event2.jpg":{"local_ocr_status":"completed","title":"Atelier","start_date":"2099-11-15"},
         }
         with patch.object(curate,"complete_missing_fields",side_effect=lambda row,path:dict(row,**outputs[path.name])):
-            rows=curate.carousel_event_rows(paths,{"event_category_ref":"concert","included_img_indexes":"1,2,3"})
+            rows=curate.carousel_event_rows(paths,{"event_category_ref":"concert","included_img_indexes":"2,3"})
         self.assertEqual(["event1.jpg","event2.jpg"],[path.name for path,_ in rows])
         self.assertEqual([2,3],[row["img_index"] for _,row in rows])
 
@@ -47,7 +47,9 @@ class ManualCurateCarouselTest(unittest.TestCase):
             payload=curate.manual_event_payload(row,"https://instagram.test/p/planning",Path("slide2.jpg"))
         self.assertEqual("PLANNING_INSTAGRAM",payload["instagram_content_mode"])
         self.assertFalse(curate.should_use_instagram_caption(row))
-        self.assertTrue(curate.should_use_instagram_caption({"img_index":"2"}))
+        self.assertFalse(curate.should_use_instagram_caption({"img_index":"2"}))
+        self.assertFalse(curate.should_use_instagram_caption({}, 2))
+        self.assertTrue(curate.should_use_instagram_caption({}))
         self.assertFalse(curate.should_use_instagram_caption({"instagram_content_mode":"PLANNING_INSTAGRAM"}))
 
     def test_planning_requires_explicit_slide_selection(self):

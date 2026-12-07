@@ -77,6 +77,13 @@ Le front reçoit une projection résolue de cette combinaison. Il ne déduit jam
 
 Cas à préserver : restaurant sans EAP ; parc multi-activités avec EAP global ou partiel et date choisie maintenant ou plus tard ; lieu de loisirs combinant accès libre, carte de crédits et réservation d'un Equipment ; lieu sur abonnement ou adhésion avec réservation éventuelle d'une séance ou ressource.
 
+### RSVP et événements communautaires à reprendre
+
+- Partir du parcours Experience et du référentiel `AccessType`. Vérifier notamment `accessible-sur-adhesion` pour l'accès lié à l'adhésion et réutiliser les `ElementAccessPrice` pour l'offre tarifaire associée au public concerné.
+- Sur une même date `LocalEvent`, étudier une inscription RSVP gratuite pour les membres éligibles et un billet payant pour les autres. Le contrôleur Event bloque actuellement le RSVP dès que la billetterie iziLife est utilisée.
+- Vérifier l'adhésion effective, la capacité commune et les transitions entre RSVP, réservation et achat. Reprendre le cas d'une communauté qui publie elle-même ses événements au moment de son activation.
+- Conserver les règles de visibilité des fiches et le rôle du marqueur `is_group_activity` dans la découverte.
+
 ## Deux familles de disponibilité derrière une API commune
 
 ### Place / Shop / Equipment / Animation

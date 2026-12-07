@@ -75,6 +75,8 @@ Contrôles réalisés par Codex après création des abonnements :
 - [ ] Configurer une BCC depuis un compte Partner.
 - [ ] Vérifier en BDD la configuration, les contenus, jours, horaires, capacités, statuts et rattachements.
 - [ ] Tester une réservation nominale User vers Partner puis acceptation et confirmation User.
+- [x] Tester en local le rappel J-1 du BO pour les réservations confirmées, y compris les invités et la relance sans doublon.
+- [ ] Après recette staging, planifier une exécution quotidienne de `php spark bookings:remind-tomorrow` depuis le BO (10 h, heure de Paris proposée). Régler `IZILIFE_BOOKING_REMINDER_CHANNEL = email` ou `IZILIFE_BOOKING_REMINDER_CHANNEL = sms` dans le `.env` du BO. Pour le SMS, vérifier la configuration Twilio en staging.
 - [ ] Tester groupes et communautés.
 - [ ] Tester le cas multi-catégories identifié dans la checklist produit.
 - [ ] Tester pause et reprise des réservations.

@@ -50,7 +50,7 @@ VENUE_HEADERS = [
 AI_SOLVABLE_BLOCKERS = {
     "titre", "description", "date_debut", "heure_debut", "date_fin", "heure_fin",
     "categorie", "type_acces_payant", "activite_principale",
-    "categorie_generique_interdite",
+    "categorie_generique_interdite", "categorie_activite_principale_obligatoire",
 }
 
 # The backend deliberately caps one validator run at 2,000 candidates.  The
@@ -188,11 +188,17 @@ def blocking_doubts(doubts: list[Any], blockers: list[str]) -> list[Any]:
         "lieu": "lieu_resolu",
         "location": "lieu_resolu",
     }
+    category_fields = {
+        "event_category_ref": {"categorie", "categorie_generique_interdite"},
+        "principal_activity_category_string_id": {
+            "activite_principale", "categorie_activite_principale_obligatoire",
+        },
+    }
     relevant: list[Any] = []
     for doubt in doubts:
         if isinstance(doubt, dict):
             field = str(doubt.get("field") or "").strip()
-            if not field or field in blockers:
+            if not field or field in blockers or category_fields.get(field, set()).intersection(blockers):
                 relevant.append(doubt)
             continue
         text_value = str(doubt).lower()
@@ -775,15 +781,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             resolution = resolution_response.get("resolution") or {}
             event = {**event, **(resolution_response.get("event") or {})}
             existing_blockers = resolution_response.get("blockers") or []
+            publication_blockers = resolution_response.get("publication_blockers") or []
             entry["location_resolution"] = resolution
             entry["current_blockers"] = existing_blockers
+            if "publication_blockers" in resolution_response:
+                entry["publication_blockers"] = publication_blockers
             if args.list_only:
                 entry["status"] = "listed"
                 report["events"].append(entry)
                 progress_checkpoint(report, args.output, processed, total)
                 continue
             if not existing_blockers:
-                entry["status"] = "ready_without_ai"
+                entry["status"] = (
+                    "publication_blocked" if args.mode == "review" and publication_blockers else "ready_without_ai"
+                )
                 entry["provider"] = None
                 entry["model"] = None
                 if args.mode != "review":

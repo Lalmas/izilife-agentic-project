@@ -138,7 +138,12 @@ Classeur `events\lille-zone\curate_events.xlsx`. Onglets par source : `Facebook`
 
 `--sheet` accepte une source ou `all`. Pour garder le lancement déterministe et éviter d’embarquer Facebook involontairement, choisir explicitement l’onglet à traiter.
 
-Pour Instagram, l’agent tente d’abord les médias publics exposés par la publication elle-même, puis utilise iGram et les autres services comme secours. Une panne DNS ou l’absence de résultat de ces services ne doit donc plus être le premier chemin d’échec; une publication privée ou protégée peut néanmoins rester impossible à récupérer.
+Pour Instagram, l’agent cherche les images dans la page ouverte avec Playwright, dans le HTML public et dans l’aperçu officiel, puis utilise iGram en secours. Les Reels et les vidéos sont ignorés.
+
+- Pour un flyer par ligne, utilise le lien Instagram avec `?img_index=6` ou indique `6` dans `img_index`. Tu peux renseigner `description` avec le texte propre à ce flyer.
+- Pour plusieurs événements sur une seule ligne, indique par exemple `2,3,6,9` dans `included_img_indexes`. L’agent récupère uniquement ces positions dans l’ordre Instagram et analyse chaque flyer séparément. La légende commune du carrousel ne fournit ni la description ni les horaires.
+- Après trois échecs de collecte, la ligne passe en `review` avec le motif dans `inspection_result`. Dépose le flyer dans `events/lille-zone/images_manuelles/`, à côté du classeur, puis indique son nom dans `image_fichiers`, par exemple `concert.jpg`. Pour plusieurs positions sur la même ligne, associe chaque position à son fichier, par exemple `2=concert.jpg;6=atelier.png`.
+- Au prochain passage, la ligne est reprise depuis le dépôt Drive si le blocage concernait la collecte. Le fichier va directement au parcours OCR et BO. L’agent retire le fichier du dépôt après confirmation du BO et sauvegarde de la ligne en `done`. Si l’envoi au BO est incertain ou partiel, il conserve les fichiers et la ligne en `review`.
 
 ### Scrapers de source, différents de la curation URL
 
@@ -221,6 +226,30 @@ Classeur `pages\lille-zone\pages.xlsx`, onglet `Pages`; dossiers de médias asso
 ```powershell
 & $py "$root\agent_pages.py" --zone=lille --env=prod --max=1 --dry-run
 ```
+
+
+#### Importer un post Instagram
+
+Le manifeste JSON fait référence aux fichiers déjà collectés ou aux identifiants de médias déjà rattachés à la Page. Le fichier et les médias restent disponibles pour relancer un import interrompu. Le BO réutilise la même publication quand le lien Instagram et la Page correspondent.
+
+```json
+{
+  "page_id": 123,
+  "source_url": "https://www.instagram.com/p/ABC123/",
+  "caption": "Une balade, deux étapes.",
+  "city_id": 1,
+  "items": [
+    {"file": "01-grand-place.webp", "tag_refs": ["PLACE:grand-place"]},
+    {"media_id": 456, "tag_refs": ["SHOP:commerce-exemple"]}
+  ]
+}
+```
+
+```powershell
+& $py "$root\agent_pages.py" --instagram-post ".\post.json" --env=staging --dry-run
+```
+
+Le manifeste détermine l’ordre du carrousel. Les chemins des fichiers partent de son dossier. Les photos et les vidéos MP4, WebM ou MOV peuvent être fournies par fichier ou, si elles sont déjà stockées, par leur `media_id`. Retirez `--dry-run` pour faire l’enregistrement.
 
 ### `agent_external_media.py` — liens sociaux/vidéo vers un objet
 
