@@ -9,6 +9,7 @@ from validate_event_tmp import (
     blocking_doubts,
     clean_html,
     main,
+    progress_checkpoint,
     run,
 )
 
@@ -61,6 +62,9 @@ class EventValidatorTests(unittest.TestCase):
 
     def test_clean_html_removes_scripts_and_tags(self):
         self.assertEqual(clean_html('<h1>Concert</h1><script>bad()</script><p>20 h</p>'), 'Concert 20 h')
+
+    def test_programmatic_run_can_omit_the_checkpoint_file(self):
+        progress_checkpoint({"events": []}, None, 1, 1, complete=True)
 
     def test_activity_blocker_is_analyzable_and_respects_doubts(self):
         blocker = "categorie_activite_principale_obligatoire"

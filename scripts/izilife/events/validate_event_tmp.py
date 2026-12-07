@@ -314,10 +314,14 @@ class EventValidatorClient:
             "tmp_id": int(event["id"]), "source_text": source_text,
         })
 
-    def apply(self, tmp_id: int, proposal: dict[str, Any], validate: bool) -> dict[str, Any]:
-        return self.post("/scraper/agentApplyEventValidation", {
+    def apply(self, tmp_id: int, proposal: dict[str, Any], validate: bool,
+              *, schedule_review: dict[str, str] | None = None) -> dict[str, Any]:
+        payload = {
             "tmp_id": tmp_id, "proposal": proposal, "validate": validate,
-        })
+        }
+        if schedule_review is not None:
+            payload["schedule_review"] = schedule_review
+        return self.post("/scraper/agentApplyEventValidation", payload)
 
     def validate_representation(self, tmp_id: int) -> dict[str, Any]:
         try:
@@ -680,9 +684,10 @@ def public_event_url(env_name: str, unique_id: str | None) -> str:
     return f"{roots[env_name]}/event/page/{unique_id}"
 
 
-def progress_checkpoint(report: dict[str, Any], output: Path, processed: int, total: int, complete: bool = False) -> None:
+def progress_checkpoint(report: dict[str, Any], output: Path | None, processed: int, total: int,
+                        complete: bool = False, *, interval: int = 25) -> None:
     """Affiche la progression et écrit un checkpoint atomique tous les 25 événements."""
-    if not complete and processed % 25:
+    if output is None or (not complete and processed % interval):
         return
     counts: dict[str, int] = {}
     for row in report["events"]:
