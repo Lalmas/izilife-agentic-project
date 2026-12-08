@@ -68,6 +68,20 @@ class EventCorrectionReplayTests(unittest.TestCase):
         self.assertEqual(apply_correction(client, self.row, "validate")["status"], "enriched")
         client.apply.assert_not_called()
 
+    def test_publication_resubmits_the_reviewed_category_when_an_old_alias_exists(self):
+        client = Mock()
+        classification = {"event_category_ref": "music-live", "principal_activity_category_string_id": "musique"}
+        revised = {
+            **self.event, "auto_detected_category_id": "73",
+            "raw_json": json.dumps({"event_category_string_id": "fete-et-musique", **classification}),
+        }
+        client.resolve_location.return_value = {"event": revised, "blockers": [], "publication_blockers": []}
+        client.candidates.return_value = [revised]
+        client.apply.return_value = {"validation": {"auto_validated": True, "local_event_id": 84}}
+        row = {**self.row, "proposal": classification}
+        self.assertEqual(apply_correction(client, row, "validate")["status"], "validated")
+        client.apply.assert_called_once_with(20, classification, True)
+
     def test_schedule_review_is_submitted_even_if_the_times_were_already_copied(self):
         client = Mock()
         client.resolve_location.return_value = {"event": self.event, "blockers": [], "publication_blockers": []}

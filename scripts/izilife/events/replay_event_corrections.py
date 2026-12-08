@@ -206,7 +206,11 @@ def apply_correction(client: EventValidatorClient, row: dict[str, Any], mode: st
         return outcome | {"status": "location_not_confirmed"}
     if str(event.get("content_kind") or "EVENT").upper() == "REPRESENTATION":
         return outcome | {"status": "representation_review"}
-    application = client.apply(tmp_id, {}, True)
+    classification = {
+        key: value for key, value in proposal.items()
+        if key == "event_category_ref" or key.endswith("_string_id")
+    }
+    application = client.apply(tmp_id, classification, True)
     validation = application.get("validation") or {}
     outcome.update(application=application, status="validated" if validation.get("auto_validated") else "blocked")
     return outcome
