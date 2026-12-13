@@ -29,6 +29,14 @@ Ce document remplace les décisions antérieures imposant un groupe `Général`.
 - Le registre initial de `ContentReaction` couvre Post/commentaire, LocalHabit, LocalTip, OutingIdea, ElementNewsPost, izi_news_item, Event, Experience, Place, Shop, Page, Community, UserGroup, CommunityActivity, AnnualCelebration et EventSerie. Il est extensible sans modifier le schéma SQL.
 - `ElementNewsPost` reste un contenu éditorial de fiche et `izi_news_item` une actualité territoriale/curatée. Aucun des deux n'est fusionné avec les discussions sociales.
 
+## Ajouts sur les fiches et publications dans le feed
+
+Règle produit validée le 10 décembre 2026.
+
+- **Ajout direct depuis le BO ou le Partner Space.** Chaque `Media` ou `ExternalMedia` doit être rattaché à une fiche cible dès sa création. Les tags sont complémentaires. Un média avec seulement des tags est refusé dans ce parcours.
+- **Publication dans le feed iziLife.** Un utilisateur ou un créateur publie un `Post`, qui peut contenir un message, un carrousel, une vidéo externe ou un reel. Un `Post` dans le feed de son auteur peut taguer des fiches sans cible directe. Les médias font partie du `Post` et le tag seul ne les rattache pas à la galerie d’une fiche.
+- **Photo unique.** Le format reste à arbitrer. S’il est retenu, la photo est publiée dans un `Post`, comme pour un carrousel.
+
 ## Agenda
 
 - L'agenda d'une Community agrège ses propres `CommunityActivity`, Event et Experience liés.

@@ -16,10 +16,16 @@ def main() -> int:
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True,
                         help="JSON objet {experience_string_id: fichier_local}")
+    parser.add_argument("--source", required=True, metavar="TYPE:IDENTIFIANT", help="Page, lieu ou commerce source")
     parser.add_argument("--confirm-write", action="store_true")
     args = parser.parse_args()
     if not args.confirm_write:
         raise SystemExit("--confirm-write requis")
+
+    source_type, separator, source_ref = args.source.partition(":")
+    if not separator or not source_ref.strip() or source_type.upper() not in {"PAGE", "PLACE", "SHOP"}:
+        parser.error("--source doit être PAGE:identifiant, PLACE:identifiant ou SHOP:identifiant")
+    source_field = {"owner_page_string_id": source_ref} if source_type.upper() == "PAGE" else {"owner_location_ref": args.source}
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
@@ -34,7 +40,8 @@ def main() -> int:
             "scope_type": "EXPERIENCE",
             "scope_ref": str(scope_ref),
             "destination_id": "",
-            "belongs_to_scope": "oui",
+            "belongs_to_scope": "non",
+            **source_field,
             "rights_confirmed": "oui",
             "is_principal": "oui",
             "title": f"Illustration officielle {scope_ref}",

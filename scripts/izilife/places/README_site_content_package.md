@@ -33,6 +33,14 @@ Le champ `item.service_name` résout le Service par **nom exact dans le même é
 
 `media` décrit une image téléchargée localement avec `source_url`, `local_file`, `role` et `rights_confirmed`. Les sept visuels Cryotera (six prestations et bilan) sont conservés dans `cryotera_media/` ; les URL du site étant signées et potentiellement éphémères, l'import utilise ces fichiers locaux. Le BO ajoute l'image à `Media`, stocke le fichier dans le bucket de l'environnement, puis renseigne `ElementService.media_id` ou `ElementAccessPrice.media_id` **uniquement si aucun média n'existe déjà**. Les EAP liés réutilisent l'image de leur Service, sans 22 copies S3. Le script refuse l'écriture tant que `rights_confirmed` n'est pas `true` sur un objet approuvé. Pour Cryotera, le responsable iziLife a explicitement autorisé l'utilisation des visuels de leurs pages ; le paquet de test local porte donc `true`. Les sept médias ont été rattachés localement. Le bilan utilise une copie fidèle réduite à 1 920 × 1 280 px pour respecter la limite BO, sans remplacer l'original. Pour un `product`, le flux existant `primary_image_url` reste disponible ; l'import média local direct n'est pas encore implémenté pour Product/Equipment.
 
+## Méthode et alertes de curation produit
+
+En restauration, pâtisserie et boulangerie, créer une fiche par recette ou référence vendue distinctement, même si les prix sont identiques. Chaque fiche peut ainsi porter sa propre photo et son propre stock. Par exemple, une panna cotta au coulis de fraise et une panna cotta au caramel sont deux produits.
+
+Réserver `option_groups` et leurs `values` aux choix portant sur le même produit. Un volume, une taille ou un nombre de boules qui fixe le prix est un format et se modélise avec des prix complets `ABSOLUTE`. Un supplément appliqué au même produit reste une option `DELTA`.
+
+**Alerte avant validation** — Relire les groupes de parfums, recettes et garnitures à tarif identique, notamment les valeurs `DELTA` à zéro. Si les choix correspondent à des produits finis distincts ou à des références suivies séparément, les éclater en fiches produit. Un même prix ne suffit pas à justifier un groupe d’options.
+
 ## Commandes
 
 Depuis `scripts/izilife` :

@@ -57,6 +57,12 @@ def save_report(report_dir: Path, env: str, source_type: str, source_ref: str, p
     return path
 
 
+def check_media_repair_plan(plan: dict[str, Any], archived_source_id: int | None) -> None:
+    planned_archive = plan.get("canonical", {}).get("archived_source_id")
+    if planned_archive != archived_source_id:
+        raise RuntimeError("Le plan ne confirme pas le même mode de transfert. Vérifiez la version du BO et l’identifiant d’archive.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["plan", "apply"])
@@ -70,6 +76,8 @@ def main() -> int:
     parser.add_argument("--destination-category-ref",
                         help="Référence stable de la catégorie destination; requise pour CREATE inter-type.")
     parser.add_argument("--activate-destination", action="store_true")
+    parser.add_argument("--archived-source-id", type=int,
+                        help="Limite l’opération aux médias d’une fiche déjà purgée vers la destination.")
     parser.add_argument("--plan-file", type=Path)
     parser.add_argument("--confirm-production", action="store_true")
     parser.add_argument("--report-dir", type=Path, default=Path(__file__).with_name("reports"))
@@ -85,8 +93,11 @@ def main() -> int:
         "destination_category_ref": (args.destination_category_ref or "").strip(),
         "activate_destination": args.activate_destination,
     }
+    if args.archived_source_id is not None:
+        payload["archived_source_id"] = args.archived_source_id
     if args.command == "plan":
         result = post(args.env, PLAN_ENDPOINT, payload)
+        check_media_repair_plan(result["plan"], args.archived_source_id)
         path = save_report(args.report_dir, args.env, args.source_type, args.source_ref, result)
         print(json.dumps(result["plan"], ensure_ascii=False, indent=2))
         print(f"Rapport: {path}")
@@ -98,6 +109,7 @@ def main() -> int:
         raise RuntimeError("--confirm-production est obligatoire pour une écriture en production.")
     frozen = json.loads(args.plan_file.read_text(encoding="utf-8"))
     plan = frozen.get("plan", frozen)
+    check_media_repair_plan(plan, args.archived_source_id)
     if not plan.get("can_apply"):
         raise RuntimeError("Le plan figé contient des bloqueurs.")
     payload.update({

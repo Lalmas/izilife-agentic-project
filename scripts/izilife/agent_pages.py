@@ -56,7 +56,7 @@ def description_from(urls):
 def upload_media(page_id,path,env):
     cfg=IZILIFE_ENVS[env]; token=os.getenv("IZILIFE_AGENT_TOKEN","").strip()
     with path.open("rb") as fh:
-        r=requests.post(cfg["base_url"].rstrip("/")+"/scraper/agentAddPageMedia",data={"page_id":page_id},files={"media":(path.name,fh)},headers={"X-Agent-Token":token},verify=cfg.get("verify_ssl",True),timeout=180)
+        r=requests.post(cfg["base_url"].rstrip("/")+"/scraper/agentAddPageMedia",data={"page_id":page_id,"belongs_to_scope":"oui"},files={"media":(path.name,fh)},headers={"X-Agent-Token":token},verify=cfg.get("verify_ssl",True),timeout=180)
     try:return r.json()
     except Exception:return {"success":False,"error":f"HTTP {r.status_code}: {r.text[:400]}"}
 

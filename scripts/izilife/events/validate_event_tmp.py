@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+from time import sleep
 from datetime import datetime, timedelta
 from html import unescape
 from urllib.parse import urljoin
@@ -271,6 +272,27 @@ def apply_time_fallbacks(
     return result
 
 
+def record_application(entry: dict[str, Any], applied: dict[str, Any]) -> None:
+    entry["application"] = applied
+    validation = applied.get("validation") or {}
+    if validation.get("existing_event"):
+        entry["status"] = "already_validated"
+        return
+    if validation.get("auto_validated"):
+        entry["status"] = "validated"
+        return
+
+    reason = str(validation.get("reason") or "")
+    if reason.startswith("missing_required:"):
+        blockers = [field.strip() for field in reason.split(":", 1)[1].split(",") if field.strip()]
+        entry["publication_blockers"] = blockers
+        entry["status"] = "publication_blocked"
+    elif reason == "edition_a_rapprocher":
+        entry["status"] = "edition_review"
+    else:
+        entry["status"] = "enriched"
+
+
 class EventValidatorClient:
     def __init__(self, base_url: str, token: str, verify_ssl: bool):
         self.base_url = base_url.rstrip("/")
@@ -313,6 +335,9 @@ class EventValidatorClient:
         return self.post("/scraper/agentAnalyzeEventTmp", {
             "tmp_id": int(event["id"]), "source_text": source_text,
         })
+
+    def reject(self, events: list[dict[str, Any]], *, dry_run: bool) -> dict[str, Any]:
+        return self.post("/scraper/agentRejectScrapedEvents", {"events": events, "dry_run": dry_run})
 
     def apply(self, tmp_id: int, proposal: dict[str, Any], validate: bool,
               *, schedule_review: dict[str, str] | None = None) -> dict[str, Any]:
@@ -698,7 +723,14 @@ def progress_checkpoint(report: dict[str, Any], output: Path | None, processed: 
     temporary = checkpoint.with_suffix(".checkpoint.tmp")
     payload = {**report, "progress": {"processed": processed, "total": total, "complete": complete, "counts": counts}}
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(checkpoint)
+    for attempt in range(5):
+        try:
+            temporary.replace(checkpoint)
+            break
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 4:
+                raise
+            sleep(0.1 * (attempt + 1))
     print(json.dumps({"progress": f"{processed}/{total}", "counts": counts, "checkpoint": str(checkpoint)}, ensure_ascii=False), flush=True)
 
 
@@ -827,8 +859,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                             validated_representation_keys.add(representation_key)
                     else:
                         applied = client.apply(int(event["id"]), {}, args.mode == "validate")
-                    entry["application"] = applied
-                    entry["status"] = "validated" if applied.get("validation", {}).get("auto_validated") else "enriched"
+                    record_application(entry, applied)
                 report["events"].append(entry)
                 progress_checkpoint(report, args.output, processed, total)
                 continue
@@ -837,8 +868,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 applied = None
                 if args.mode != "review":
                     applied = client.apply(int(event["id"]), {}, args.mode == "validate")
-                    entry["application"] = applied
-                    entry["status"] = "validated" if applied.get("validation", {}).get("auto_validated") else "enriched"
+                    record_application(entry, applied)
                 else:
                     entry["status"] = "deterministic_review"
                 report["events"].append(entry)
@@ -874,8 +904,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 validated_representation_keys.add(representation_key)
                         else:
                             applied = client.apply(int(event["id"]), {}, args.mode == "validate")
-                        entry["application"] = applied
-                        entry["status"] = "validated" if applied.get("validation", {}).get("auto_validated") else "enriched"
+                        record_application(entry, applied)
                         report["events"].append(entry)
                         progress_checkpoint(report, args.output, processed, total)
                         continue
@@ -954,8 +983,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         validated_representation_keys.add(representation_key)
                 elif args.mode == "validate":
                     applied = client.apply(int(event["id"]), {}, True)
-                entry["application"] = applied
-                entry["status"] = "validated" if applied.get("validation", {}).get("auto_validated") else "enriched"
+                record_application(entry, applied)
             elif args.mode != "review":
                 entry["status"] = "needs_review"
                 entry["not_applied_reason"] = "confidence_or_doubts"

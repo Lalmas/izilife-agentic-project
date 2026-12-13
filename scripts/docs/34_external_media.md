@@ -30,6 +30,8 @@ last_result
 
 ## Règle
 
+Un média ou média externe ajouté directement depuis le BO ou le Partner Space doit avoir une fiche cible. Les tags complètent ce rattachement. Pour publier dans le feed iziLife, le point d’entrée est le `Post`, qui peut taguer des fiches sans cible directe. Voir la [règle produit sur les médias et le feed](../../izilife/context/Communautes_et_groupes/DECISIONS_FEED_2026-08-10.md#ajouts-sur-les-fiches-et-publications-dans-le-feed).
+
 `target_ref` peut être une URL izilife ou un `string_id`.
 
 Si `target_ref` est une URL izilife, le BO résout le scope.

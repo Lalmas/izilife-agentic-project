@@ -235,6 +235,9 @@ def read_pending_rows(ws, allow_headerless: bool = False) -> list[dict]:
     min_row = 2 if has_headers else 1
     for row_idx, row in enumerate(ws.iter_rows(min_row=min_row, values_only=True), start=min_row):
         data = {headers[i]: str(v or "").strip() for i, v in enumerate(row) if i < len(headers)}
+        if data.get("cible"):
+            # Ces lignes appartiennent au lecteur Maps sans API Places.
+            continue
         for value in row:
             match = re.fullmatch(r"\s*(\d+)\s*semaines?\s*", str(value or ""), re.IGNORECASE)
             if match:
@@ -636,8 +639,10 @@ def create_template(zone: str):
     headers = [
         "NOM", "VILLE", "TYPE_IMPOSE", "CATEGORY_STRING_ID",
         "CATEGORY_IS_SEARCH_FAMILY", "IN_ON_PLACE_REF", "NOTES", "STATUT",
+        "URL_MAPS", "ADRESSE", "CODE_POSTAL", "LONGITUDE", "LATITUDE", "GOOGLE_PLACE_ID",
+        "CIBLE", "USERNAME", "EMAIL", "DESCRIPTION", "LIEN_1",
     ]
-    widths  = [42,    18,      14,             24,                   28,                38,      14]
+    widths = [42, 18, 16, 25, 30, 26, 38, 14, 50, 42, 16, 18, 18, 36, 18, 26, 32, 52, 48]
     for col, (h, w) in enumerate(zip(headers, widths), 1):
         cell = ws.cell(row=1, column=col, value=h)
         cell.font      = Font(bold=True, color="FFFFFF", name="Arial", size=10)
@@ -648,11 +653,9 @@ def create_template(zone: str):
     ws.row_dimensions[1].height = 22
 
     exemples = [
-        ["Restaurant exemple", "lille",     "SHOP",  "restaurant", "aushopping-v2", "Exemple dans un centre", "pending"],
-        ["Musée exemple",      "tourcoing", "PLACE", "musee",      "",              "Exemple avec référence vérifiée", "pending"],
-        ["Planétarium exemple", "lille",    "EQUIPMENT", "planetarium", "",          "Exemple avec référence vérifiée", "pending"],
-        ["",                         "",       "",      "",          "",              "", "pending"],
-        ["",                         "",       "",      "",          "",              "", "pending"],
+        ["Restaurant exemple", "lille", "SHOP", "restaurant", "", "aushopping-v2", "Exemple dans un centre", "skip"],
+        ["Musée exemple", "tourcoing", "PLACE", "musee", "", "", "Exemple de lieu", "skip"],
+        ["Planétarium exemple", "lille", "EQUIPMENT", "planetarium", "", "", "Exemple d’équipement", "skip"],
     ]
     for r, row_data in enumerate(exemples, 2):
         for c, val in enumerate(row_data, 1):
@@ -662,6 +665,14 @@ def create_template(zone: str):
             cell.border    = border
             cell.fill      = PatternFill("solid", fgColor=ALT_BG if r % 2 == 0 else "FFFFFF")
         ws.row_dimensions[r].height = 18
+
+    dv_cible = DataValidation(type="list", formula1='"LIEU,EQUIPMENT,PAGE"',
+                              allow_blank=False, showErrorMessage=True, showDropDown=False)
+    dv_cible.sqref = "O2:O500"
+    ws.add_data_validation(dv_cible)
+    for r, cible in enumerate(["LIEU", "LIEU", "EQUIPMENT", "PAGE"], 2):
+        ws.cell(row=r, column=15, value=cible)
+    ws["A5"], ws["B5"], ws["D5"], ws["H5"] = "Association exemple", "lille", "association", "skip"
 
     # Dropdown type_impose
     dv_type = DataValidation(type="list", formula1='"SHOP,PLACE,EQUIPMENT"',
@@ -673,14 +684,14 @@ def create_template(zone: str):
     dv_status = DataValidation(type="list",
                                formula1='"pending,retry,error,skip"',
                                allow_blank=False, showDropDown=False)
-    dv_status.sqref = "G2:G500"
+    dv_status.sqref = "H2:H500"
     ws.add_data_validation(dv_status)
 
     # Mise en forme conditionnelle par statut
     for status, color in [("done","C6EFCE"),("error","FFC7CE"),
                           ("unmapped","FFEB9C"),("skip","D9D9D9")]:
-        ws.conditional_formatting.add("A2:G500", FormulaRule(
-            formula=[f'$G2="{status}"'],
+        ws.conditional_formatting.add("A2:S500", FormulaRule(
+            formula=[f'$H2="{status}"'],
             fill=PatternFill("solid", fgColor=color)
         ))
 
@@ -688,7 +699,9 @@ def create_template(zone: str):
 
     wb.save(pfile)
     log(f"✅ Template créé : {pfile}")
-    log(f"   Remplis le fichier puis lance :")
+    log("   Pour les lignes avec CIBLE, sans API Places")
+    log(f"   python creer_lieux_maps.py --zone={zone} --env=local --city=<ville_par_defaut> --out outputs/lieux-{zone}.json --plan")
+    log("   Pour les lignes sans CIBLE, avec le créateur classique")
     log(f"   python createur_lieux.py --zone={zone} --env=local --city=<ville_par_defaut>")
 
 

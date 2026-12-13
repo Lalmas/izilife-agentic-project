@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 
 
-sys.modules.setdefault("requests", types.ModuleType("requests"))
-sys.modules.setdefault("openpyxl", types.ModuleType("openpyxl"))
+for dependency in ("requests", "openpyxl"):
+    if dependency not in sys.modules and importlib.util.find_spec(dependency) is None:
+        sys.modules[dependency] = types.ModuleType(dependency)
 
 MODULE_PATH = Path(__file__).with_name("createur_lieux.py")
 SPEC = importlib.util.spec_from_file_location("createur_lieux", MODULE_PATH)

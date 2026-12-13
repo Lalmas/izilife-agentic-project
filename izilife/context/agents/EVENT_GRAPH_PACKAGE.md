@@ -44,8 +44,10 @@ Pour un carrousel, article « que faire », agenda de blogueur ou PDF contenant 
 
 ## Temporalité : ne jamais confondre durée et répétition
 
+Les [règles métier des dates, séances et horaires](HORAIRES_EVENEMENTS.md) détaillent le choix entre les horaires datés, la semaine type, les autres dates et les éditions, ainsi que le périmètre d’une fiche de détail pour le Hub.
+
 - `SINGLE_OCCURRENCE` : une seule séance ; début et fin décrivent sa durée réelle.
-- `FINITE_OCCURRENCES` : liste finie de séances. La première est `STANDALONE`, les suivantes sont `OCCURRENCE`. Ne jamais étendre le parent de la première à la dernière date.
+- `FINITE_OCCURRENCES` : liste des séances connues à ce jour. Pour un nouvel événement, la première est `STANDALONE`. Les autres sont `OCCURRENCE` et pointent toutes vers le même parent. Un import ultérieur peut ajouter une séance au parent existant avec `parent_ref`, sans étendre les dates du parent ni déduire une règle de récurrence.
 - `FIXED_RECURRENCE` : cadence stable explicitement annoncée, par exemple tous les samedis et dimanches de 15h à 19h. Utiliser une règle de récurrence, pas `hourlies`.
 - `CONTINUOUS_SCHEDULE` : l'événement existe réellement pendant toute la période (exposition, foire, braderie) ; `hourlies` décrit alors ses ouvertures.
 

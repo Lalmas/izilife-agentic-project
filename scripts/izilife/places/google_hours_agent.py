@@ -167,6 +167,11 @@ def scrape(page, item: dict[str, Any]) -> dict[str, Any]:
     page.goto(url, wait_until="domcontentloaded", timeout=45000); accept_consent(page); page.wait_for_timeout(2500)
     text = page.locator("body").inner_text(timeout=15000)
     google_title = validate_identity(page, item, text)
+    return read_current_hours(page, google_title, text)
+
+
+def read_current_hours(page, google_title: str, text: str, *, strict=False) -> dict[str, Any]:
+    """Lit la fiche déjà ouverte. Le créateur ne relance pas une autre recherche."""
     lowered = text.lower()
     closed_state = "ferme-definitivement" if any(x in lowered for x in PERMANENT_MARKERS) else (
         "ferme-temporairement" if any(x in lowered for x in TEMPORARY_MARKERS) else None)
@@ -187,10 +192,18 @@ def scrape(page, item: dict[str, Any]) -> dict[str, Any]:
     for selector in ('table tr', 'tr.y0skZc', '[role="row"]', '[role="dialog"] tr', '[aria-label*="lundi" i]', '[aria-label*="mardi" i]'):
         try: candidates.extend(page.locator(selector).all_inner_texts())
         except Exception: pass
-    candidates.extend(page.locator("body").inner_text().splitlines())
+    if not strict:
+        candidates.extend(page.locator("body").inner_text().splitlines())
     parsed = {}
     for line in candidates:
+        if strict and re.match(r"^\s*(?:" + "|".join(DAY_IDS) + r")\b", line, re.I):
+            if re.search(r"exceptionnel|férié|peuvent varier|24\s*h|24:00|horaires modifiés", line, re.I):
+                raise ValueError("Horaires particuliers à vérifier")
+            if len(re.findall(r"\d\s*[–—-]\s*\d", line)) > 2:
+                raise ValueError("Plus de deux plages horaires")
         day = parse_day_line(line)
+        if strict and day and day["day_id"] in parsed and day != parsed[day["day_id"]]:
+            raise ValueError("Plusieurs horaires différents pour la même journée")
         if day: parsed[day["day_id"]] = day
     if parsed and len(parsed) != 7: raise RuntimeError(f"Seulement {len(parsed)}/7 jours interprétés")
     return {"url": page.url, "google_title": google_title, "closed_state_ref": closed_state,

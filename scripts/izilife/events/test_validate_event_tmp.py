@@ -1,5 +1,8 @@
 import argparse
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from validate_event_tmp import (
@@ -66,6 +69,25 @@ class EventValidatorTests(unittest.TestCase):
     def test_programmatic_run_can_omit_the_checkpoint_file(self):
         progress_checkpoint({"events": []}, None, 1, 1, complete=True)
 
+    def test_checkpoint_retries_a_transient_windows_file_lock(self):
+        locked = PermissionError("Accès refusé")
+        locked.winerror = 5
+        replace = Path.replace
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "result.json"
+            checkpoint = output.with_suffix(".checkpoint.json")
+            checkpoint.write_text("{}", encoding="utf-8")
+            with patch.object(Path, "replace", autospec=True) as mocked_replace:
+                def replace_after_lock(source, target):
+                    if mocked_replace.call_count == 1:
+                        raise locked
+                    return replace(source, target)
+
+                mocked_replace.side_effect = replace_after_lock
+                with patch("validate_event_tmp.sleep"):
+                    progress_checkpoint({"events": []}, output, 0, 0, complete=True)
+            self.assertTrue(json.loads(checkpoint.read_text(encoding="utf-8"))["progress"]["complete"])
+
     def test_activity_blocker_is_analyzable_and_respects_doubts(self):
         blocker = "categorie_activite_principale_obligatoire"
         activity_doubt = {"field": "principal_activity_category_string_id", "reason": "Sujet ambigu"}
@@ -114,6 +136,26 @@ class EventValidatorTests(unittest.TestCase):
 
         self.assertEqual(captured['limit'], DEFAULT_CANDIDATE_LIMIT)
         self.assertTrue(captured['include_representations'])
+
+    def test_validate_reports_the_location_rejection_returned_by_the_bo(self):
+        args = argparse.Namespace(
+            env="local", mode="validate", browser_fallback=False, reuse_report=None,
+            city_id=None, limit=10, tmp_id=None, from_date=None,
+            include_representations=True, source_domain=[], list_only=False, output=None,
+        )
+        client = Mock()
+        client.candidates.return_value = [{"id": 1, "title": "Concert"}]
+        client.resolve_location.return_value = {"blockers": []}
+        client.apply.return_value = {"validation": {"auto_validated": False, "reason": "missing_required:lieu"}}
+        with patch.dict("os.environ", {"IZILIFE_AGENT_TOKEN": "test"}), \
+                patch("validate_event_tmp.EventValidatorClient", return_value=client), \
+                patch("validate_event_tmp.progress_checkpoint"):
+            result = run(args)["events"][0]
+
+        self.assertEqual(result["status"], "publication_blocked")
+        self.assertEqual(result["publication_blockers"], ["lieu"])
+        client.apply.assert_called_once_with(1, {}, True)
+        client.analyze.assert_not_called()
 
     def test_sports_match_keeps_the_scraped_image_for_review_without_publishing(self):
         args = argparse.Namespace(

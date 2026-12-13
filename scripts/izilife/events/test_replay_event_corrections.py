@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
-from replay_event_corrections import apply_correction, load_plan
+from replay_event_corrections import apply_correction, load_plan, prepare_plan, same
 
 
 class EventCorrectionReplayTests(unittest.TestCase):
@@ -34,6 +34,45 @@ class EventCorrectionReplayTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "champs de proposition inconnus"):
                 load_plan(path, "prod")
 
+    def test_explicit_price_matches_bo_decimal_format_and_preserves_unknown_price(self):
+        self.assertTrue(same("basic_price", "30.20", "30.2"))
+        self.assertFalse(same("basic_price", 0, None))
+        self.assertFalse(same("basic_price", "Payant", "0"))
+
+    def test_prepare_reads_current_pending_rows_and_requires_explicit_selection(self):
+        client = Mock()
+        client.candidates.return_value = [
+            self.event | {"start_hour": "21:00", "validation_blockers": ["categorie"]},
+            self.event | {"id": 22, "source_url": "https://example.com/new"},
+            self.event | {"id": 23},
+        ]
+        previous = {"tmp_id": 20, "source_url": self.event["source_url"], "status": "enriched"}
+        report = {"environment": "prod", "events": [
+            previous, previous | {"tmp_id": 21}, previous | {"tmp_id": 22},
+            previous | {"tmp_id": 23, "status": "sport_match_review"},
+        ]}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "rapport.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            plan = prepare_plan(path, "prod", client)
+            self.assertEqual([row["reason"] for row in plan["skipped"]],
+                             ["not_pending", "source_changed", "sport_match_review"])
+            draft, = plan["events"]
+            self.assertEqual(draft["expected"]["start_hour"], "21:00")
+            self.assertEqual(draft["review_context"]["blockers"], ["categorie"])
+            self.assertFalse(draft["publish"])
+            client.apply.assert_not_called()
+            client.resolve_location.assert_not_called()
+
+            path.write_text(json.dumps(plan), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "aucune fiche sélectionnée"):
+                load_plan(path, "prod")
+            untouched = draft | {"tmp_id": 25}
+            draft.update(selected=True, proposal=self.proposal, evidence=self.row["evidence"])
+            plan["events"].append(untouched)
+            path.write_text(json.dumps(plan), encoding="utf-8")
+            self.assertEqual(load_plan(path, "prod"), [draft])
+
     def test_review_and_changed_baseline_never_write(self):
         client = Mock()
         client.resolve_location.return_value = {"event": self.event, "publication_blockers": ["facebook_cover_missing"]}
@@ -57,6 +96,20 @@ class EventCorrectionReplayTests(unittest.TestCase):
         self.assertEqual(result["status"], "validated")
         self.assertEqual(client.apply.call_args_list[0].args, (20, self.proposal, False))
         self.assertEqual(client.apply.call_args_list[1].args, (20, {}, True))
+
+    def test_selected_classification_stops_if_the_bo_activity_changed(self):
+        client = Mock()
+        revised = self.event | {"raw_json": json.dumps({"principal_activity_category_string_id": "danse"})}
+        client.resolve_location.return_value = {"event": revised}
+        client.candidates.return_value = [revised]
+        row = self.row | {
+            "expected": self.baseline | {"principal_activity_category_string_id": None},
+            "proposal": {"principal_activity_category_string_id": "musique"},
+        }
+        self.assertEqual(apply_correction(client, row, "validate"), {
+            "status": "baseline_changed", "fields": ["principal_activity_category_string_id"],
+        })
+        client.apply.assert_not_called()
 
     def test_retry_skips_reapplying_an_existing_cover_and_respects_blockers(self):
         client = Mock()

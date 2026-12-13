@@ -7,6 +7,16 @@ les agents et les conversations Claude autour du projet izilife.
 Toute nouvelle conversation Claude commence par charger le(s) fichier(s)
 correspondant au chantier. Coller le contenu en début de conversation.
 
+## Continuité du travail avec Dot
+
+Ce dossier est la référence commune pour reprendre un travail iziLife. Dot y consigne les procédures locales, les processus, les méthodes de travail et les décisions métier, y compris les règles de curation et d’exploitation. La mémoire de Dot, les chats et les comptes rendus peuvent aider à retrouver le contexte. Toute information nécessaire à la reprise doit aussi être écrite dans la documentation du chantier.
+
+Mettre à jour le document de référence dès qu’une façon de faire ou une décision change. Si aucun document adapté n’existe, ajouter une note dans le dossier du chantier et la référencer dans cet index. Dater les décisions, distinguer ce qui est confirmé de ce qui reste ouvert et conserver les références utiles pour vérifier le résultat, sans consigner de secrets. Avant de clore une mission, vérifier que la documentation reflète les pratiques en vigueur et mentionner les documents mis à jour dans la synthèse.
+
+Pour les accès depuis le PC personnel, appliquer la [liste des sites approuvés et la cadence locale](LANCER_AGENTS_WINDOWS_MAC.md#accès-aux-sources-depuis-le-pc-personnel). Conserver les rapports de passage dans `outputs/` et les règles réutilisables dans la documentation du chantier.
+
+Pour la prise en main du classeur, consulter [l’analyse onglet par onglet de Curation – Démarchage](DOT_CLASSEUR_CURATION_DEMARCHAGE.md).
+
 ## Structure
 
 ```
@@ -54,6 +64,7 @@ izilife-context/
 | Chantier | Fichiers à charger |
 |----------|--------------------|
 | Dev PHP / BDD / API | `izilife-global.md` + `dev/architecture.md` |
+| Comptes Pro, transfert salarié et iziLife Workspace | [Décisions Partner Space](partner_space/partner-space-chantiers/comptes-transferts-workspace.md) |
 | Curation réutilisable / API interne V0 | `izilife-global.md` + `dev/curation-et-api-interne-v0.md` |
 | Extraction ponctuelle d'un site complexe | `dev/BRIEF_EXTRACTION_SITES_COMPLEXES.md` + `scripts/izilife/places/README_site_content_package.md` |
 | Catalogue Services et EAP | `CATALOGUE_SERVICES_EAP.md` + `CATALOGUE_PRODUCT_HANDOFF.md` |

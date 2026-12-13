@@ -35,7 +35,7 @@ HEADERS = [
     'SCOPE_TYPE','SCOPE_REF','MEDIA_GROUP','SOURCE_TYPE','SOURCE_URLS',
     *[f'URL_{i}' for i in range(1, 11)],
     'DIRECTORY_NAME','TITLE','DESCRIPTION','PRINCIPAL','RIGHTS_CONFIRMED',
-    'BELONGS_TO_SCOPE','STATUS','LAST_RESULT','OWNER_PAGE_STRING_ID','TAG_REFS',
+    'BELONGS_TO_SCOPE','STATUS','LAST_RESULT','OWNER_PAGE_STRING_ID','TAG_REFS','OWNER_LOCATION_REF',
 ]
 
 
@@ -209,6 +209,7 @@ def upload(path: Path, values: dict, principal: bool, env: str) -> dict:
         'rights_confirmed': 'oui' if truthy(values.get('RIGHTS_CONFIRMED')) else 'non',
         'belongs_to_scope': 'oui' if truthy(values.get('BELONGS_TO_SCOPE')) else 'non',
         'owner_page_string_id': str(values.get('OWNER_PAGE_STRING_ID') or '').strip(),
+        'owner_location_ref': str(values.get('OWNER_LOCATION_REF') or '').strip(),
         'source_url': str(values.get('SOURCE_ORIGIN_URL') or '').strip(),
     }
     if tag_refs:
@@ -300,8 +301,11 @@ def run(zone: str, env: str, file: str | None, dry_run: bool, maximum: int) -> N
                 source_type = str(values.get('SOURCE_TYPE') or '').strip().upper()
                 if (scope_ref and scope_type not in SCOPE_TYPES) or group not in GROUP_TYPES or source_type not in SOURCE_TYPES:
                     raise RuntimeError('SCOPE_TYPE, MEDIA_GROUP ou SOURCE_TYPE invalide.')
-                if truthy(values.get('BELONGS_TO_SCOPE')) and (scope_type not in SCOPE_TYPES or not scope_ref):
-                    raise RuntimeError('Un scope valide est obligatoire quand BELONGS_TO_SCOPE=OUI.')
+                if scope_type not in SCOPE_TYPES or not scope_ref:
+                    raise RuntimeError('Choisissez la fiche cible dans SCOPE_TYPE et SCOPE_REF.')
+                if not (truthy(values.get('BELONGS_TO_SCOPE')) and scope_type in {'PAGE', 'PLACE', 'SHOP'}):
+                    if not (values.get('OWNER_PAGE_STRING_ID') or values.get('OWNER_LOCATION_REF')):
+                        raise RuntimeError('Renseignez OWNER_PAGE_STRING_ID ou OWNER_LOCATION_REF (PLACE:identifiant ou SHOP:identifiant).')
                 if source_type == 'DIRECTORY':
                     directory_name = str(values.get('DIRECTORY_NAME') or '').strip()
                     directory = (root_dir(zone, env) / 'sources' / directory_name).resolve()

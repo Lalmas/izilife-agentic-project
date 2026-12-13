@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boissons de marque · iziLife MDM</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#14251e;background:#f5f6f3;font:15px/1.45 system-ui,sans-serif}
+main{width:min(1450px,95%);margin:0 auto 60px}a{color:#006747;text-underline-offset:3px}header,.line,.row,.tabs,.tools,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line{justify-content:space-between}header{padding:21px 0 16px;border-bottom:1px solid #d5dfd9}header strong{letter-spacing:-.7px;font-size:20px}header span{color:#02875a}
+h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.04em;margin:28px 0 5px;line-height:1.15}p{margin:6px 0}#note{color:#52625b;max-width:80ch}#warning{font-size:13px;font-weight:600;background:#ffedc7;color:#714403;padding:7px 12px;border-radius:8px}
+input,select,button{font:inherit;color:inherit;cursor:pointer}select,input,.tabs button,.actions a,.plain{padding:10px 13px;border:1px solid #c8d3cd;border-radius:10px;background:white;font-size:14px;min-height:42px}
+.tabs{gap:7px;margin:24px 0 12px}.tabs button{border-radius:24px;font-weight:600}.tabs [aria-pressed=true]{background:#113f33;color:#fff;border-color:#113f33}button:hover,select:hover{border-color:#008555}.tools{gap:8px}.tools input{flex:1;min-width:190px;cursor:text}.tools select{flex:0 1 auto;max-width:100%}.plain{background:transparent}
+h2{font-size:22px;letter-spacing:-.5px;margin:0}#total{margin:21px 0 4px;color:#496259;font-size:14px}section{margin-top:22px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(193px,1fr));gap:15px;margin-top:12px}
+article{min-width:0;background:#fff;border-radius:15px;overflow:hidden;box-shadow:0 2px 6px #0f2c2210;border:1px solid #dfe5e0}article:hover{box-shadow:0 5px 16px #0f2c2221}
+.studio{display:block;position:relative;width:100%;aspect-ratio:1;overflow:hidden;background:radial-gradient(ellipse at 47% 38%,#424448 0%,#28292c 58%,#1d1e20 100%);border:none;padding:0;isolation:isolate}
+.studio:before{content:'';position:absolute;left:29%;right:29%;bottom:9%;height:6%;background:radial-gradient(closest-side,#07070799,transparent);filter:blur(3px)}
+.studio img{position:absolute;left:50%;top:50%;width:auto;max-width:none;object-fit:contain;display:block}
+.studio:focus-visible{outline:3px solid #5ae6bb;outline-offset:-4px}.info{padding:12px 14px 14px}h3{font-size:16px;line-height:1.3;margin:4px 0 12px;letter-spacing:-.25px}.format{font-size:12px;font-weight:650;color:#00734d}.source{font-size:12px;display:flex;gap:6px;align-items:center;justify-content:space-between;color:#5a645f}.source a{color:inherit}.flag{color:#86510a;background:#fff1d2;border-radius:5px;padding:2px 5px}
+dialog{background:white;border:none;max-width:min(94vw,560px);width:100%;max-height:94dvh;padding:0;border-radius:18px;color:inherit}dialog::backdrop{background:#03130fd6}dialog .studio{max-height:55dvh;aspect-ratio:1}dialog .info{padding:18px}dialog .plain{background:#fff;position:absolute;right:10px;top:10px;padding:0;width:38px;min-height:38px;border-radius:50%;font-size:24px}.actions{gap:7px;margin-top:14px}.actions a{text-decoration:none}.actions a:first-child{background:#006747;color:white}dialog p{font-size:13px;color:#52625b}
+@media(max-width:610px){main{width:93%}header{font-size:12px;gap:8px}header strong{font-size:17px}.grid{grid-template-columns:1fr 1fr;gap:9px}.info{padding:10px}h3{font-size:14px}.tools select,.tools .plain{flex:1 1 43%;min-width:0}.tools input{flex-basis:100%}.tabs button{padding:8px 11px;font-size:13px}.source{font-size:11px}.tabs{gap:5px}#warning{margin-top:6px}}
+</style></head>
+<body><main>
+<header><p><a href="../mdm_references_generiques/index.html">Galerie complète des références MDM</a></p><strong><span>izi</span>Life · MDM</strong><div class="row"><a href="../mdm_boissons_photos.html">Boissons préparées</a><a href="references.json" download>Références JSON</a></div></header>
+<div class="line"><h1>Boissons de marque</h1><span id="warning">Usage interne · Autorisations à obtenir</span></div>
+<p id="note">Cliquez sur une boisson pour voir son emballage et retrouver la fiche source. Le pays indiqué est celui du catalogue consulté. Vérifiez le format et l’étiquette avant de l’associer à un produit.</p>
+<nav class="tabs" aria-label="Conditionnement"><button data-mode="Tous">Tout</button><button data-mode="Canette">Canettes</button><button data-mode="Bouteille">Bouteilles</button><button data-mode="Bouteille en verre">Verre</button></nav>
+<form class="tools" onsubmit="return false"><input type="search" id="query" placeholder="Rechercher un produit, un parfum…" aria-label="Rechercher">
+<select id="brand" aria-label="Marque"><option value="">Toutes les marques</option></select>
+<select id="size" aria-label="Contenance"><option value="">Tous les volumes</option></select>
+<select id="market" aria-label="Pays de la source"><option value="">Tous les pays</option><option value="FR">France</option><option value="ext">Hors France</option><option value="BE">Belgique</option><option value="DE">Allemagne</option><option value="IE">Irlande</option><option value="LU">Luxembourg</option><option value="NL">Pays-Bas</option></select>
+<select id="channel" aria-label="Type de source"><option value="">Toutes les sources</option><option value="Marque">Marques</option><option value="Distributeur">Distributeurs</option></select>
+<button class="plain" type="reset">Réinitialiser</button></form>
+<p id="total" role="status"></p><div id="results"></div>
+<dialog id="zoom" aria-labelledby="titre"><div id="detail"></div><button class="plain" aria-label="Fermer" onclick="this.parentNode.close()">×</button></dialog>
+</main><script src="catalogue.js"></script><script>
+const $=s=>document.querySelector(s),data=window.boissonsMDM,brands=[...new Set(data.map(x=>x.marque))],fmt=n=>n<100?n+' cl':(n/100).toLocaleString('fr-FR')+' L',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+let mode='Tous';
+for(let b of brands)$('#brand').add(new Option(b,b));
+for(let n of [...new Set(data.map(x=>x.volume_cl))].sort((a,b)=>a-b))$('#size').add(new Option(fmt(n),n));
+function picture(x,full=false){const c=x.cadre;return '<img loading="'+(full?'eager':'lazy')+'" decoding="async" alt="'+esc(x.marque+' '+x.saveur)+'" src="'+(full?x.original:x.apercu)+'" style="height:'+c.hauteur+'%;transform:translate(-'+c.x+'%,-'+c.y+'%);clip-path:'+(c.decoupe||'none')+'">'}
+const label=x=>x.contenant+' · '+fmt(x.volume_cl);
+function show(x){$('#detail').innerHTML='<div class="studio">'+picture(x,true)+'</div><div class="info"><div class="format">'+label(x)+'</div><h2 id="titre">'+esc(x.marque+' '+x.saveur)+'</h2><p>'+esc(x.source)+' · '+x.pays_source+' · '+x.largeur+' × '+x.hauteur+' px</p><p>'+esc(x.controle)+'.'+(x.edition_limitee?' Édition limitée.':'')+(x.resolution_limitee?' Image de petite taille.':'')+'</p><div class="actions"><a href="'+x.studio+'" download>Visuel sur fond anthracite</a><a href="'+esc(x.page_source)+'" target="_blank" rel="noopener">Fiche source ↗</a><a href="'+x.original+'" target="_blank">Original local</a><a href="'+esc(x.url_original)+'" target="_blank" rel="noopener">Image source ↗</a></div></div>';$('#zoom').showModal()}
+function draw(){
+let q=norm($('#query').value),b=$('#brand').value,n=$('#size').value,p=$('#market').value,t=$('#channel').value;
+let list=data.filter(x=>(mode==='Tous'||x.contenant.startsWith(mode))&&(!b||x.marque===b)&&(!n||x.volume_cl==n)&&(!p||(p==='ext'?x.pays_source!=='FR':x.pays_source===p))&&(!t||x.type_source===t)&&norm(x.marque+' '+x.saveur+' '+label(x)+' '+x.source+' '+x.id).includes(q));
+for(let el of document.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',el.dataset.mode===mode);
+$('#total').textContent=list.length?list.length+' référence'+(list.length>1?'s':'')+' sur '+data.length:'Aucune référence ne correspond à ces filtres.';
+$('#results').innerHTML=brands.map(brand=>{let rows=list.filter(x=>x.marque===brand);return rows.length?'<section><h2>'+esc(brand)+' <small style="font-size:14px;color:#61776d">· '+rows.length+'</small></h2><div class="grid">'+rows.map(x=>'<article><button type="button" class="studio" data-id="'+x.id+'" aria-label="Agrandir '+esc(x.marque+' '+x.saveur+' '+label(x))+'">'+picture(x)+'</button><div class="info"><div class="format">'+label(x)+'</div><h3>'+esc(x.saveur)+'</h3><div class="source"><a href="'+esc(x.page_source)+'" target="_blank" rel="noopener">'+esc(x.source)+' ↗</a><span class="'+(x.pays_source==='FR'?'':'flag')+'">'+x.pays_source+'</span></div></div></article>').join('')+'</div></section>':''}).join('')}
+$('.tools').oninput=draw;$('.tools').onreset=()=>{mode='Tous';setTimeout(draw,0)};
+$('.tabs').onclick=e=>{if(e.target.dataset.mode){mode=e.target.dataset.mode;draw()}};
+$('#results').onclick=e=>{let el=e.target.closest('[data-id]');if(el)show(data.find(x=>x.id===el.dataset.id))};
+$('#zoom').onclick=e=>{if(e.target===$('#zoom'))$('#zoom').close()};draw();
+</script></body></html>

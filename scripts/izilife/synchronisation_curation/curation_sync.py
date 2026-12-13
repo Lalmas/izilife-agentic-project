@@ -170,6 +170,12 @@ class Inspector:
     def upload_media(self, env: str, scope_type: str, scope_ref: str, media: dict[str, Any], content: bytes, mime: str, filename: str, destination_id: int | None = None) -> dict[str, Any]:
         cfg = ENVIRONMENTS[env]
         data={"scope_type": scope_type,"scope_ref": scope_ref,"belongs_to_scope": "oui","rights_confirmed": "oui","is_principal": "oui" if int(media.get("is_principal") or 0) else "non","title": media.get("title") or "","description": media.get("description") or ""}
+        if media.get("author_ref") or scope_type.upper() not in {"PAGE", "PLACE", "SHOP"}:
+            source_type, separator, source_ref = normalize(media.get("author_ref")).partition(":")
+            if not separator or not source_ref.strip() or source_type.upper() not in {"PAGE", "PLACE", "SHOP"}:
+                raise RuntimeError("Indiquez author_ref (PAGE:identifiant, PLACE:identifiant ou SHOP:identifiant) pour le média.")
+            data["belongs_to_scope"] = "non"
+            data["owner_page_string_id" if source_type.upper() == "PAGE" else "owner_location_ref"] = source_ref if source_type.upper() == "PAGE" else media["author_ref"]
         if destination_id:
             data["destination_id"]=str(destination_id); data["scope_ref"]=""
         response = requests.post(cfg["base_url"] + MEDIA_UPLOAD_ENDPOINT, data=data, files={"media": (filename, content, mime)}, headers={"X-Agent-Token": self.token,"Accept":"application/json"}, timeout=max(self.timeout, 180), verify=cfg["verify_ssl"])
@@ -878,6 +884,7 @@ def run_media_move_plan(args: argparse.Namespace) -> int:
             "sha1_hash": sha1 or None,
             "title": item.get("title"),
             "description": item.get("description"),
+            "author_ref": item.get("author_ref"),
             "is_principal": int(item.get("is_principal") or 0),
             "action": "SKIP_DUPLICATE" if sha1 and sha1 in destination_hashes else "COPY",
         })

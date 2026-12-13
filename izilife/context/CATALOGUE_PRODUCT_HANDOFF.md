@@ -211,6 +211,52 @@ Les derniers changements ont mis la grille 6 cartes par défaut et forcé largeu
 6. Contrôler Service/EAP.
 7. Auditer BO/Partner/imports, puis seulement annoncer la livraison.
 
+## Plafond de vente des opérations
+
+Le plafond `Offer.max_sales` porte sur le nombre d’unités vendues dans l’opération. Le contrôle fonctionne avec un stock produit vide. Le serveur crée une session Stripe et réserve la quantité avant de transmettre son URL au client. Le verrou MariaDB sur la ligne de l’offre sérialise les réservations concurrentes. Le plafond additionne les achats payés et les réservations de paiement. La confirmation transforme la réservation en achat et émet le coupon dans la même transaction.
+
+La session Stripe des opérations accepte les paiements par carte et expire après 31 minutes. Le retour depuis Stripe affiche la page d’annulation. La confirmation de l’annulation ou la notification d’expiration de Stripe rend les unités disponibles après vérification de l’état de la session. Activer l’événement `checkout.session.expired` sur le webhook Stripe existant dans les environnements de recette et de production. Le traitement ne libère jamais un achat déjà payé. [Expiration d’une session Stripe](https://docs.stripe.com/api/checkout/sessions/expire)
+
+Le contrôle utilise les statuts existants de `OfferPurchase`. Pour la mise en service, attendre la fermeture des sessions ouvertes avec l’ancien code, car elles n’ont pas de réservation enregistrée. La recette MariaDB couvre deux requêtes simultanées pour la dernière unité, la libération d’une réservation et l’émission unique du coupon.
+
+## Prix du catalogue réseau
+
+Le FO sélectionne d’abord un `Price` de la liste de prix de l’établissement valable pour le canal courant, puis celui du réseau. Les tarifs du partenaire ou du catalogue général servent de repli selon le produit. À périmètre égal, la priorité de liste départage les prix, puis la date d’effet et l’identifiant si nécessaire.
+
+Le formulaire des conditions de vente du lieu dans le BO et le PS affiche et remplace un prix local valable pour tous les canaux. Chaque remplacement garde une ligne d’historique dans `Price`. Le formulaire ne propose pas de programmation ou d’historique local.
+
+## Chantier de gestion du catalogue réseau
+
+### Diffusion et composition
+
+- Par défaut, le lieu reprend le catalogue publié du réseau et les ajouts futurs. Dans **Produits → Catalogue partagé**, **Masquer ici** écarte une carte, une catégorie et ses descendants, ou un produit pour ce lieu. Une carte masquée retire aussi les produits qui ne figurent dans aucune autre carte diffusée. Les prix et disponibilités restent portés par les conditions du lieu. Pour une sélection historique, le bouton **Passer aux exclusions** déclenche la conversion à la validation.
+- La composition d’une carte locale sélectionne des catégories. Elle résout automatiquement leurs produits actifs et publiés que le lieu peut diffuser. Les exclusions locales s’appliquent aux produits hérités, y compris dans une carte locale. Les produits et leurs affectations d’options conservent leurs identifiants.
+- Dès qu’une carte locale est active et publique, le FO présente les cartes du lieu. Elles peuvent mélanger catégories et produits du réseau avec les éléments locaux. Sans carte locale active et publique, le FO reprend les cartes réseau. Les brouillons conservent la diffusion existante.
+- Le réseau autorise par défaut les ajouts locaux. Le réglage **Carte gérée par le réseau** réserve la composition des cartes au réseau. Les conditions de vente propres à l’établissement restent accessibles.
+- Les données de gestion distinguent le masquage dans le lieu, la disponibilité par canal et le stock facultatif. En BO et PS, les listes Produits, Catégories, Cartes et Options affichent les éléments locaux et hérités pertinents et indiquent leur source. Garder les sélections historiques et les conditions locales lors de l’évolution des écrans.
+
+### Prix par option
+
+- Dans le BO et le PS, afficher les prix des formats et options sur les produits concernés. Un format à prix absolu remplace le prix de base. Un supplément s’ajoute à la base ou au prix du format choisi. Un produit tarifé uniquement par ses formats doit indiquer **Prix selon le format** et montrer les montants.
+- Prévoir un seul groupe de formats à choix unique pouvant fixer le prix du produit. Chaque format de ce groupe peut avoir son tarif. Les autres groupes portent des ajustements. Les listes proposent un accès à la configuration de l’option ainsi qu’une édition du tarif pour le produit affiché. Aujourd’hui, le calcul FO applique le premier tarif absolu sélectionné. La règle doit aussi être contrôlée à l’enregistrement en BO et PS.
+- Une exception locale de format ou de supplément utilise `ProductOptionValuePrice.price_list_id` avec la `PriceList` du lieu. La liste Produits du lieu permet de saisir le montant et de le retirer pour reprendre le tarif du réseau. La carte et la fiche produit FO résolvent chaque valeur par destination, période et canal. Le réseau définit le mode prix final ou ajustement. Une ancienne surcharge incompatible est écartée. Les prix de la boutique et du réseau conservent leurs historiques respectifs.
+- Faire reprendre la même résolution à la liste, à la fiche, à la modale et aux parcours d’achat qui acceptent des options. La recette couvre deux boutiques, un format au prix local dans une seule boutique, un autre format hérité et un supplément hérité. La prise en charge de nouvelles devises au paiement constitue un chantier distinct.
+
+### Écrans BO
+
+- Fiches Lieu et Commerce. **Affichage public** est à côté de **Ville** dans **Informations principales**, avec son propre enregistrement. **+ Réseau** se trouve juste après **Partages** et ouvre une modale avec une recherche `ac-scope` limitée aux réseaux actifs. **Configurer l’agenda** se trouve dans la barre d’actions des fiches Lieu, Commerce et Page.
+- Fiches Lieu et Commerce. L’adresse postale peut rester vide. Le type d’accès est facultatif pour la restauration et les commerces ordinaires. L’ajout d’un billet ou d’un tarif d’entrée vérifie la présence d’un type d’accès. L’e-mail de la fiche Commerce est facultatif. En attendant une décision sur les adresses de contact partagées, le BO conserve l’unicité actuelle et affiche un message explicite en cas de doublon.
+- Fiches Lieu, Commerce et Page. Placer **Configurer l’agenda** dans la deuxième rangée d’actions. Garder **Fonctions du lieu** seul dans son bloc.
+- Page Produits. Mettre **Catalogue partagé** immédiatement après **+ Ajouter**. Garder la gestion sur cette page, avec recherche et accès direct aux **Produits du réseau**.
+- BO et PS affichent les lignes locales et réseau dans Produits, Catégories, Options et Cartes & menus. Les produits masqués restent retrouvables dans la gestion du lieu. Les actions d’édition du catalogue réseau sont accessibles depuis le BO réseau, et les conditions du lieu depuis la ligne héritée. **Catalogue partagé** s’ouvre sur la page Produits avec une recherche. Le bloc `VenueNetworkCatalogueExclusion` en fin de `021_Next_Improves.sql` crée le stockage de la diffusion des cartes et catégories par lieu. Le masquage d’un produit utilise son `ProductAssignment` existant.
+- Fiche Réseau. Prévoir un titre, la modification des informations, le lien vers les produits et les cartes, et une liste cliquable des lieux et commerces rattachés. Prévoir le logo et la configuration de menu par défaut du réseau. La configuration explicite d’une fiche éligible prend la priorité sur la valeur réseau. Le logo réseau peut servir de repli dans les menus.
+- Logo et configuration réseau disponibles dans le BO depuis les réseaux du partenaire et l’écran Cartes & menus du réseau. Le BO et le PS du lieu proposent le retour à l’héritage. Le FO applique le logo local puis celui du réseau. Pour la présentation, il applique la configuration spécifique de la fiche, puis la configuration locale par défaut et enfin la configuration réseau par défaut. Le bloc SQL en fin de `021_Next_Improves.sql` précède la mise en service.
+
+### Suites à documenter
+
+- Médiathèque du réseau et règles éventuelles de diffusion de ses médias.
+- Campagnes, offres et opérations du réseau. Au moment d’afficher ou d’appliquer un avantage, recouper les cibles avec les produits réellement diffusés et éligibles dans l’établissement. Vérifier de nouveau à l’achat puis lors de la réclamation ou de l’utilisation de l’avantage selon le parcours.
+
 ## URLs de contrôle
 
 - `https://localhost:4443/izilife/shop/menu/soultraincafe`

@@ -65,6 +65,14 @@ Exemple Hub local :
   --env "$root\.env.izilife"
 ```
 
+### Accès aux sources depuis le PC personnel
+
+Quand l’environnement distant ne dispose pas du navigateur ou de la session nécessaires, les opérations autorisées peuvent être reprises depuis le **PC personnel d’Alassane**. Les sites approuvés pour ce parcours sont Facebook, Instagram et iGram. Ajouter ici chaque nouveau site après accord explicite d’Alassane et vérifier que l’accès et l’usage prévus sont permis pour la source concernée.
+
+Effectuer les actions autorisées une par une, avec **au moins une seconde entre la fin d’une action et le début de la suivante**. Respecter un délai plus long si le site le demande.
+
+Sur le compte personnel Facebook ou Instagram d’Alassane, y compris dans le navigateur habituel sans Playwright, limiter la préparation au lot convenu et privilégier une consultation manuelle, lien par lien. Les attentes et le défilement servent à lire le contenu. Aucun geste ou délai ne doit servir à masquer une automatisation. Si le site affiche une alerte, un contrôle, une limitation ou un refus, arrêter le lot sur ce compte, signaler le motif à Alassane et attendre le rétablissement de l’accès ou utiliser une source officielle autorisée.
+
 ## 3. Sur le Mac
 
 Installation initiale :
